@@ -35,3 +35,6 @@ Thumbs.db
 
 # task tracking
 plans/
+
+# Local agent instructions
+AGENTS.md

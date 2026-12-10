@@ -31,8 +31,6 @@ Core resources from `/v2/usercollection/`:
 | `workout` | exercise sessions |
 | `heartrate` | continuous heart-rate samples |
 
-See [`docs/design.md`](docs/design.md) for the full schema, dedup strategy, scheduler, and Grafana views.
-
 ## Authentication
 
 Oura now requires **OAuth2** (authorization-code + PKCE) for individual access; the old
@@ -48,7 +46,8 @@ Scopes used: `daily`, `heartrate`, `workout` (plus `personal` to identify the ac
 ## Setup
 
 ```bash
-go run ./cmd/oura-health --help
+./scripts/oauth-login.sh   # one-time OAuth2 login
+go run ./cmd/oura-health
 ```
 
 ## License
