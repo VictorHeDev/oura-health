@@ -1,58 +1,56 @@
-# Oura
+# Oura Health
 
-This project is to track Victor's personal health data using an Oura ring and [Oura's API](https://cloud.ouraring.com/v2/docs#section/Getting-Started/What-is-an-API).
+Track my personal Oura Ring health data: pull it from the [Oura API v2](https://cloud.ouraring.com/v2/docs) into a local PostgreSQL database, then chart it in Grafana.
+
+## Goals
+
+1. **Keep the API key out of this public repo** — credentials live only in `.env` on the server.
+2. **Ingest Oura history once**, then keep it fresh with a scheduled sync that never inserts duplicates.
+3. **Query and visualize** the data (SQL views + Grafana panels).
+4. Answer three questions:
+   - Is my sleep score improving over time?
+   - Am I exercising enough / hitting my step and activity goals?
+   - Do I see maintenance or upward trends (readiness, resting heart rate, activity)?
+
+## Plan / Roadmap
+
+- **Phase 1 — Ingest.** Oura client (pagination, retries), Postgres schema, `backfill` (historical) and `sync` (incremental) commands with id-based upsert.
+- **Phase 2 — Observe.** SQL views and a Grafana dashboard (sleep score trend, steps vs target, readiness, sleep stages, resting HR, workouts).
+- **Phase 3 — Later.** Webhooks for near-real-time updates; remaining endpoints (SpO2, stress, resilience, VO2 max, cardiovascular age, tags, sessions, rest mode).
+
+## What data
+
+Core resources from `/v2/usercollection/`:
+
+| Endpoint | What it is |
+|---|---|
+| `daily_sleep` | nightly sleep score + contributors |
+| `daily_activity` | steps, calories, activity times, targets |
+| `daily_readiness` | readiness score + contributors |
+| `sleep` | per-period detail (stages, HRV, HR, breath) |
+| `workout` | exercise sessions |
+| `heartrate` | continuous heart-rate samples |
+
+See [`docs/design.md`](docs/design.md) for the full schema, dedup strategy, scheduler, and Grafana views.
+
+## Authentication
+
+Oura now requires **OAuth2** (authorization-code + PKCE) for individual access; the old
+Personal Access Tokens are being phased out. Register an application at
+<https://cloud.ouraring.com/oauth/applications> and put the credentials in `.env`:
+
+```bash
+cp .env.example .env   # then fill in CLIENT_ID and CLIENT_SECRET
+```
+
+Scopes used: `daily`, `heartrate`, `workout` (plus `personal` to identify the account).
 
 ## Setup
 
-### Authentication
-
-Since I will be accessing my own personal data, I can use a Personal Access Token. Oura provides 2 methods for authentication:
-
-1. OAuth2
-2. Personal Access Tokens
-    ```
-    GET /v2/usercollection/personal_info HTTP/1.1
-    Host: api.ouraring.com
-    Authorization: Bearer <token>
-    ```
-
-Set your own personal access token into the `.env.example` file and simply copy it over to an `.env` file. Be sure not to commit your actual personal access token.
-
 ```bash
-cp .env.example .env
+go run ./cmd/oura-health --help
 ```
 
-### Webhooks
-- Set up webhooks to consume Oura data whenever there are new notications available
-- Make a single request for historical data when a user first connects, then use webhooks for ongoing updates
+## License
 
-### Essential concepts
-
-#### Types of data
-
-- daily summaries
-- time series data
-- events
-
-#### Timeline
-
-- data collection
-- syncing
-- processing
-- API
-
-### How to get historical data
-
-1. Use reasonable date ranges
-2. Implement pagination
-3. Consider running historical data collection as a bg job
-4. Store data in your own DB to avoid repeated API calls
-
-### Best practices for data access
-- initial load: pull all historical data
-- ongoing updates: use webhooks for all subsequent data updates
-- webhook integration - minimize the number of API calls and ensure that you always have the latest data
-- error handling: deal with occassional gaps of data when user does not sync their ring
-
-
-
+See [LICENSE](LICENSE).

@@ -31,3 +31,7 @@ Thumbs.db
 
 # Env and secrets
 .env
+.oura-tokens.json
+
+# task tracking
+plans/
