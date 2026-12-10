@@ -13,10 +13,18 @@ func LoadEnv() {
 	}
 }
 
-func GetOuraToken() string {
-	token := os.Getenv("OURA_TOKEN")
-	if token == "" {
-		log.Fatal("OURA_TOKEN environment variable is not set")
+func GetClientID() string {
+	return mustGet("CLIENT_ID")
+}
+
+func GetClientSecret() string {
+	return mustGet("CLIENT_SECRET")
+}
+
+func mustGet(key string) string {
+	value := os.Getenv(key)
+	if value == "" {
+		log.Fatalf("%s environment variable is not set", key)
 	}
-	return token
+	return value
 }
