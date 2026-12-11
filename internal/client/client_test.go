@@ -25,7 +25,7 @@ func TestDailySleepSendsHeadersAndDecodes(t *testing.T) {
 		gotUserAgent = r.Header.Get("User-Agent")
 		gotStart = r.URL.Query().Get("start_date")
 		gotEnd = r.URL.Query().Get("end_date")
-		w.Write([]byte(`{"data":[
+		_, _ = w.Write([]byte(`{"data":[
 			{"id":"1","day":"2026-12-05","score":90},
 			{"id":"2","day":"2026-12-06","score":null}
 		]}`))
@@ -60,7 +60,7 @@ func TestDailySleepSendsHeadersAndDecodes(t *testing.T) {
 func TestGetReturnsErrorOnNon200(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusTooManyRequests)
-		w.Write([]byte(`{"detail":"slow down"}`))
+		_, _ = w.Write([]byte(`{"detail":"slow down"}`))
 	})
 
 	_, err := c.DailySleep("2026-12-05", "2026-12-06")
@@ -74,7 +74,7 @@ func TestGetReturnsErrorOnNon200(t *testing.T) {
 
 func TestGetReturnsErrorOnBadJSON(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"data":`))
+		_, _ = w.Write([]byte(`{"data":`))
 	})
 
 	if _, err := c.DailySleep("2026-12-05", "2026-12-06"); err == nil {
