@@ -5,6 +5,14 @@ linters:
   enable:
     - bodyclose
     - errorlint
+    - gocritic
+    - lll
+    - misspell
+    - nilerr
+    - nolintlint
+  settings:
+    lll:
+      line-length: 120
   exclusions:
     presets:
       - std-error-handling

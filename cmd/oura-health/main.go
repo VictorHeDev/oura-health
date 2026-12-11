@@ -61,7 +61,12 @@ func main() {
 	printStats(startDate, endDate, sleep, activity, readiness)
 }
 
-func printStats(startDate, endDate string, sleep []models.DailySleep, activity []models.DailyActivity, readiness []models.DailyReadiness) {
+func printStats(
+	startDate, endDate string,
+	sleep []models.DailySleep,
+	activity []models.DailyActivity,
+	readiness []models.DailyReadiness,
+) {
 	sleepScore := make(map[string]*int, len(sleep))
 	for _, s := range sleep {
 		sleepScore[s.Day] = s.Score

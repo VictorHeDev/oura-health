@@ -2,6 +2,7 @@ name: Vulnerability check
 
 on:
   schedule:
+    # Mondays at 06:00 UTC. GitHub cron is always UTC and can start late.
     - cron: "0 6 * * 1"
   workflow_dispatch:
 
