@@ -50,6 +50,28 @@ Scopes used: `daily`, `heartrate`, `workout` (plus `personal` to identify the ac
 go run ./cmd/oura-health
 ```
 
+## Development
+
+Tool versions match CI. Installing them the same way on every machine keeps the
+local run and the CI run identical:
+
+```bash
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+go install golang.org/x/vuln/cmd/govulncheck@latest
+```
+
+Recipes:
+
+```bash
+just              # list recipes
+just check        # format gate, vet, lint, race-enabled tests
+just fmt          # rewrite formatting
+just test -run TestGet -v
+```
+
+CI runs `just check`'s checks on every push to `main` and every pull request.
+`govulncheck` runs weekly, and Dependabot opens update PRs weekly.
+
 ## License
 
 See [LICENSE](LICENSE).
