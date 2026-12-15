@@ -118,3 +118,44 @@ func TestGetReturnsErrorOnBadJSON(t *testing.T) {
 		t.Fatal("DailySleep() error = nil, want a decode error")
 	}
 }
+
+func TestWalkPagesWritesRawPagesInOrder(t *testing.T) {
+	var tokens []string
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		token := r.URL.Query().Get("next_token")
+		tokens = append(tokens, token)
+
+		switch token {
+		case "":
+			_, _ = w.Write([]byte(`{"data":[{"id":"1"}],"next_token":"page2"}`))
+		case "page2":
+			_, _ = w.Write([]byte(`{"data":[{"id":"2"}],"next_token":""}`))
+		default:
+			t.Fatalf("unexpected next_token %q", token)
+		}
+	})
+
+	var pages [][]byte
+	err := c.WalkPages(t.Context(), "daily_sleep", "2026-12-05", "2026-12-06", func(body []byte) error {
+		pages = append(pages, append([]byte(nil), body...))
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("WalkPages() error = %v", err)
+	}
+	if strings.Join(tokens, ",") != ",page2" {
+		t.Fatalf("next_token sequence = %v, want [\"\" \"page2\"]", tokens)
+	}
+	if len(pages) != 2 {
+		t.Fatalf("len(pages) = %d, want 2", len(pages))
+	}
+	want := []string{
+		`{"data":[{"id":"1"}],"next_token":"page2"}`,
+		`{"data":[{"id":"2"}],"next_token":""}`,
+	}
+	for i := range want {
+		if string(pages[i]) != want[i] {
+			t.Errorf("page %d = %s, want %s", i, pages[i], want[i])
+		}
+	}
+}

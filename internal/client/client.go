@@ -73,10 +73,35 @@ func getAll[T any](ctx context.Context, c *OuraClient, path, startDate, endDate 
 	}
 }
 
-func (c *OuraClient) get(ctx context.Context, path string, params url.Values, out any) error {
+// WalkPages fetches each page for a resource and passes the raw response body
+// to fn. The bytes are the original API response, so callers can store them
+// without losing fields or null-vs-absent information.
+func (c *OuraClient) WalkPages(ctx context.Context, path, startDate, endDate string, fn func([]byte) error) error {
+	nextToken := ""
+	for {
+		params := dateRange(startDate, endDate)
+		if nextToken != "" {
+			params.Set("next_token", nextToken)
+		}
+
+		body, next, err := c.fetchPage(ctx, path, params)
+		if err != nil {
+			return err
+		}
+		if err := fn(body); err != nil {
+			return err
+		}
+		if next == "" {
+			return nil
+		}
+		nextToken = next
+	}
+}
+
+func (c *OuraClient) fetchPage(ctx context.Context, path string, params url.Values) ([]byte, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/"+path, nil)
 	if err != nil {
-		return fmt.Errorf("build %s request: %w", path, err)
+		return nil, "", fmt.Errorf("build %s request: %w", path, err)
 	}
 	req.URL.RawQuery = params.Encode()
 	req.Header.Set("Authorization", "Bearer "+c.Token)
@@ -84,16 +109,35 @@ func (c *OuraClient) get(ctx context.Context, path string, params url.Values, ou
 
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return fmt.Errorf("get %s: %w", path, err)
+		return nil, "", fmt.Errorf("get %s: %w", path, err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("get %s: %s: %s", path, resp.Status, strings.TrimSpace(string(body)))
+		return nil, "", fmt.Errorf("get %s: %s: %s", path, resp.Status, strings.TrimSpace(string(body)))
 	}
 
-	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, "", fmt.Errorf("read %s: %w", path, err)
+	}
+
+	var envelope struct {
+		NextToken string `json:"next_token"`
+	}
+	if err := json.Unmarshal(body, &envelope); err != nil {
+		return nil, "", fmt.Errorf("decode %s: %w", path, err)
+	}
+	return body, envelope.NextToken, nil
+}
+
+func (c *OuraClient) get(ctx context.Context, path string, params url.Values, out any) error {
+	body, _, err := c.fetchPage(ctx, path, params)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(body, out); err != nil {
 		return fmt.Errorf("decode %s: %w", path, err)
 	}
 	return nil
