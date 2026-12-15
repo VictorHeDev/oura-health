@@ -1,10 +1,12 @@
 package client
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func newTestClient(t *testing.T, handler http.HandlerFunc) *OuraClient {
@@ -94,11 +96,14 @@ func TestDailySleepFollowsNextToken(t *testing.T) {
 	}
 }
 
-func TestGetReturnsErrorOnNon200(t *testing.T) {
+func TestGetReturnsErrorAfter429Retries(t *testing.T) {
+	var calls int
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
 		w.WriteHeader(http.StatusTooManyRequests)
 		_, _ = w.Write([]byte(`{"detail":"slow down"}`))
 	})
+	c.sleep = func(context.Context, time.Duration) error { return nil }
 
 	_, err := c.DailySleep(t.Context(), "2026-12-05", "2026-12-06")
 	if err == nil {
@@ -106,6 +111,29 @@ func TestGetReturnsErrorOnNon200(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "429") {
 		t.Errorf("error = %q, want it to mention 429", err)
+	}
+	if calls != 4 {
+		t.Fatalf("calls = %d, want 4 (one attempt plus 3 retries)", calls)
+	}
+}
+
+func TestGetDoesNotRetryNonRetryableStatus(t *testing.T) {
+	var calls int
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"detail":"bad request"}`))
+	})
+
+	_, err := c.DailySleep(t.Context(), "2026-12-05", "2026-12-06")
+	if err == nil {
+		t.Fatal("DailySleep() error = nil, want an error for HTTP 400")
+	}
+	if !strings.Contains(err.Error(), "400") {
+		t.Errorf("error = %q, want it to mention 400", err)
+	}
+	if calls != 1 {
+		t.Fatalf("calls = %d, want 1", calls)
 	}
 }
 
@@ -157,5 +185,39 @@ func TestWalkPagesWritesRawPagesInOrder(t *testing.T) {
 		if string(pages[i]) != want[i] {
 			t.Errorf("page %d = %s, want %s", i, pages[i], want[i])
 		}
+	}
+}
+
+func TestFetchPageRetriesOn429(t *testing.T) {
+	var calls int
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"detail":"slow down"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"1","day":"2026-12-05","score":80}],"next_token":""}`))
+	})
+
+	var waits []time.Duration
+	c.sleep = func(_ context.Context, d time.Duration) error {
+		waits = append(waits, d)
+		return nil
+	}
+
+	sleep, err := c.DailySleep(t.Context(), "2026-12-05", "2026-12-06")
+	if err != nil {
+		t.Fatalf("DailySleep() error = %v", err)
+	}
+	if calls != 2 {
+		t.Fatalf("calls = %d, want 2", calls)
+	}
+	if len(waits) != 1 || waits[0] != time.Second {
+		t.Fatalf("waits = %v, want [1s]", waits)
+	}
+	if len(sleep) != 1 || sleep[0].ID != "1" {
+		t.Fatalf("sleep = %+v, want one record", sleep)
 	}
 }

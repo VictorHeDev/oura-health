@@ -22,6 +22,7 @@ type OuraClient struct {
 	BaseURL string
 	Token   string
 	HTTP    *http.Client
+	sleep   func(context.Context, time.Duration) error
 }
 
 func NewOuraClient(token string) *OuraClient {
@@ -29,6 +30,18 @@ func NewOuraClient(token string) *OuraClient {
 		BaseURL: baseURL,
 		Token:   token,
 		HTTP:    &http.Client{Timeout: 30 * time.Second},
+		sleep:   sleepWithContext,
+	}
+}
+
+func sleepWithContext(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
 	}
 }
 
@@ -99,37 +112,73 @@ func (c *OuraClient) WalkPages(ctx context.Context, path, startDate, endDate str
 }
 
 func (c *OuraClient) fetchPage(ctx context.Context, path string, params url.Values) ([]byte, string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/"+path, nil)
-	if err != nil {
-		return nil, "", fmt.Errorf("build %s request: %w", path, err)
-	}
-	req.URL.RawQuery = params.Encode()
-	req.Header.Set("Authorization", "Bearer "+c.Token)
-	req.Header.Set("User-Agent", version.UserAgent)
+	const maxAttempts = 4
 
-	resp, err := c.HTTP.Do(req)
-	if err != nil {
-		return nil, "", fmt.Errorf("get %s: %w", path, err)
-	}
-	defer resp.Body.Close()
+	backoff := 500 * time.Millisecond
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/"+path, nil)
+		if err != nil {
+			return nil, "", fmt.Errorf("build %s request: %w", path, err)
+		}
+		req.URL.RawQuery = params.Encode()
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+		req.Header.Set("User-Agent", version.UserAgent)
 
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return nil, "", fmt.Errorf("get %s: %s: %s", path, resp.Status, strings.TrimSpace(string(body)))
+		resp, err := c.HTTP.Do(req)
+		if err != nil {
+			return nil, "", fmt.Errorf("get %s: %w", path, err)
+		}
+
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			return nil, "", fmt.Errorf("read %s: %w", path, err)
+		}
+
+		if resp.StatusCode == http.StatusOK {
+			var envelope struct {
+				NextToken string `json:"next_token"`
+			}
+			if err := json.Unmarshal(body, &envelope); err != nil {
+				return nil, "", fmt.Errorf("decode %s: %w", path, err)
+			}
+			return body, envelope.NextToken, nil
+		}
+
+		if !shouldRetry(resp.StatusCode) || attempt == maxAttempts-1 {
+			msg := strings.TrimSpace(string(body[:min(len(body), 512)]))
+			return nil, "", fmt.Errorf("get %s: %s: %s", path, resp.Status, msg)
+		}
+
+		wait := retryDelay(resp.Header.Get("Retry-After"), backoff)
+		if err := c.sleep(ctx, wait); err != nil {
+			return nil, "", err
+		}
+		backoff *= 2
+		if backoff > 8*time.Second {
+			backoff = 8 * time.Second
+		}
 	}
 
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, "", fmt.Errorf("read %s: %w", path, err)
-	}
+	return nil, "", fmt.Errorf("get %s: exhausted retries", path)
+}
 
-	var envelope struct {
-		NextToken string `json:"next_token"`
+func shouldRetry(status int) bool {
+	return status == http.StatusTooManyRequests || status >= 500
+}
+
+func retryDelay(retryAfter string, fallback time.Duration) time.Duration {
+	if retryAfter == "" {
+		return fallback
 	}
-	if err := json.Unmarshal(body, &envelope); err != nil {
-		return nil, "", fmt.Errorf("decode %s: %w", path, err)
+	seconds, err := time.ParseDuration(retryAfter + "s")
+	if err == nil && seconds > 0 {
+		if seconds > 8*time.Second {
+			return 8 * time.Second
+		}
+		return seconds
 	}
-	return body, envelope.NextToken, nil
+	return fallback
 }
 
 func (c *OuraClient) get(ctx context.Context, path string, params url.Values, out any) error {
