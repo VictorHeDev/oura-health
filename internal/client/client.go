@@ -1,6 +1,7 @@
 package client
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -31,26 +32,49 @@ func NewOuraClient(token string) *OuraClient {
 	}
 }
 
-func (c *OuraClient) DailySleep(startDate, endDate string) ([]models.DailySleep, error) {
-	var resp models.Response[models.DailySleep]
-	err := c.get("daily_sleep", dateRange(startDate, endDate), &resp)
-	return resp.Data, err
+func (c *OuraClient) DailySleep(ctx context.Context, startDate, endDate string) ([]models.DailySleep, error) {
+	return getAll[models.DailySleep](ctx, c, "daily_sleep", startDate, endDate)
 }
 
-func (c *OuraClient) DailyActivity(startDate, endDate string) ([]models.DailyActivity, error) {
-	var resp models.Response[models.DailyActivity]
-	err := c.get("daily_activity", dateRange(startDate, endDate), &resp)
-	return resp.Data, err
+func (c *OuraClient) DailyActivity(ctx context.Context, startDate, endDate string) ([]models.DailyActivity, error) {
+	return getAll[models.DailyActivity](ctx, c, "daily_activity", startDate, endDate)
 }
 
-func (c *OuraClient) DailyReadiness(startDate, endDate string) ([]models.DailyReadiness, error) {
-	var resp models.Response[models.DailyReadiness]
-	err := c.get("daily_readiness", dateRange(startDate, endDate), &resp)
-	return resp.Data, err
+func (c *OuraClient) DailyReadiness(
+	ctx context.Context,
+	startDate, endDate string,
+) ([]models.DailyReadiness, error) {
+	return getAll[models.DailyReadiness](ctx, c, "daily_readiness", startDate, endDate)
 }
 
-func (c *OuraClient) get(path string, params url.Values, out any) error {
-	req, err := http.NewRequest(http.MethodGet, c.BaseURL+"/"+path, nil)
+// getAll walks Oura's cursor pagination. Each page carries a next_token; the
+// loop stops when that token is empty. Results are appended in page order so the
+// caller sees the same order the API served.
+func getAll[T any](ctx context.Context, c *OuraClient, path, startDate, endDate string) ([]T, error) {
+	var all []T
+	nextToken := ""
+
+	for {
+		params := dateRange(startDate, endDate)
+		if nextToken != "" {
+			params.Set("next_token", nextToken)
+		}
+
+		var page models.Response[T]
+		if err := c.get(ctx, path, params, &page); err != nil {
+			return nil, err
+		}
+
+		all = append(all, page.Data...)
+		if page.NextToken == "" {
+			return all, nil
+		}
+		nextToken = page.NextToken
+	}
+}
+
+func (c *OuraClient) get(ctx context.Context, path string, params url.Values, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/"+path, nil)
 	if err != nil {
 		return fmt.Errorf("build %s request: %w", path, err)
 	}

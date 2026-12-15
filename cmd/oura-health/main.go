@@ -42,18 +42,19 @@ func main() {
 	end := time.Now()
 	start := end.AddDate(0, 0, -(days - 1))
 	startDate, endDate := start.Format(time.DateOnly), end.Format(time.DateOnly)
+	ctx := context.Background()
 
-	sleep, err := oura.DailySleep(startDate, endDate)
+	sleep, err := oura.DailySleep(ctx, startDate, endDate)
 	if err != nil {
 		log.Fatalf("fetch daily sleep: %v", err)
 	}
 
-	activity, err := oura.DailyActivity(startDate, endDate)
+	activity, err := oura.DailyActivity(ctx, startDate, endDate)
 	if err != nil {
 		log.Fatalf("fetch daily activity: %v", err)
 	}
 
-	readiness, err := oura.DailyReadiness(startDate, endDate)
+	readiness, err := oura.DailyReadiness(ctx, startDate, endDate)
 	if err != nil {
 		log.Fatalf("fetch daily readiness: %v", err)
 	}

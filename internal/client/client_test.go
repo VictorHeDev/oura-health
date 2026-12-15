@@ -31,7 +31,7 @@ func TestDailySleepSendsHeadersAndDecodes(t *testing.T) {
 		]}`))
 	})
 
-	sleep, err := c.DailySleep("2026-12-05", "2026-12-06")
+	sleep, err := c.DailySleep(t.Context(), "2026-12-05", "2026-12-06")
 	if err != nil {
 		t.Fatalf("DailySleep() error = %v", err)
 	}
@@ -57,13 +57,50 @@ func TestDailySleepSendsHeadersAndDecodes(t *testing.T) {
 	}
 }
 
+func TestDailySleepFollowsNextToken(t *testing.T) {
+	var calls int
+	var tokens []string
+
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		token := r.URL.Query().Get("next_token")
+		tokens = append(tokens, token)
+
+		switch token {
+		case "":
+			_, _ = w.Write([]byte(`{"data":[{"id":"1","day":"2026-12-05","score":80}],"next_token":"page2"}`))
+		case "page2":
+			_, _ = w.Write([]byte(`{"data":[{"id":"2","day":"2026-12-06","score":81}],"next_token":""}`))
+		default:
+			t.Fatalf("unexpected next_token %q", token)
+		}
+	})
+
+	sleep, err := c.DailySleep(t.Context(), "2026-12-05", "2026-12-06")
+	if err != nil {
+		t.Fatalf("DailySleep() error = %v", err)
+	}
+	if calls != 2 {
+		t.Fatalf("calls = %d, want 2", calls)
+	}
+	if strings.Join(tokens, ",") != ",page2" {
+		t.Fatalf("next_token sequence = %v, want [\"\" \"page2\"]", tokens)
+	}
+	if len(sleep) != 2 {
+		t.Fatalf("len(sleep) = %d, want 2", len(sleep))
+	}
+	if sleep[0].ID != "1" || sleep[1].ID != "2" {
+		t.Fatalf("ids = [%s %s], want [1 2] in page order", sleep[0].ID, sleep[1].ID)
+	}
+}
+
 func TestGetReturnsErrorOnNon200(t *testing.T) {
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusTooManyRequests)
 		_, _ = w.Write([]byte(`{"detail":"slow down"}`))
 	})
 
-	_, err := c.DailySleep("2026-12-05", "2026-12-06")
+	_, err := c.DailySleep(t.Context(), "2026-12-05", "2026-12-06")
 	if err == nil {
 		t.Fatal("DailySleep() error = nil, want an error for HTTP 429")
 	}
@@ -77,7 +114,7 @@ func TestGetReturnsErrorOnBadJSON(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":`))
 	})
 
-	if _, err := c.DailySleep("2026-12-05", "2026-12-06"); err == nil {
+	if _, err := c.DailySleep(t.Context(), "2026-12-05", "2026-12-06"); err == nil {
 		t.Fatal("DailySleep() error = nil, want a decode error")
 	}
 }
