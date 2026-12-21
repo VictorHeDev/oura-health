@@ -47,8 +47,17 @@ Scopes used: `daily`, `heartrate`, `workout` (plus `personal` to identify the ac
 
 ```bash
 ./scripts/oauth-login.sh   # one-time OAuth2 login
-go run ./cmd/oura-health
+go run ./cmd/oura-health   # print the last 7 days
 ```
+
+Fetch a date range as raw JSON pages:
+
+```bash
+go run ./cmd/oura-health fetch --from 2026-12-01 --out ./data
+```
+
+This writes a timestamped run directory under `./data/` with one file per page
+per resource.
 
 ## Development
 

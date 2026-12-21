@@ -1,6 +1,7 @@
 package client
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -21,6 +22,7 @@ type OuraClient struct {
 	BaseURL string
 	Token   string
 	HTTP    *http.Client
+	sleep   func(context.Context, time.Duration) error
 }
 
 func NewOuraClient(token string) *OuraClient {
@@ -28,48 +30,163 @@ func NewOuraClient(token string) *OuraClient {
 		BaseURL: baseURL,
 		Token:   token,
 		HTTP:    &http.Client{Timeout: 30 * time.Second},
+		sleep:   sleepWithContext,
 	}
 }
 
-func (c *OuraClient) DailySleep(startDate, endDate string) ([]models.DailySleep, error) {
-	var resp models.Response[models.DailySleep]
-	err := c.get("daily_sleep", dateRange(startDate, endDate), &resp)
-	return resp.Data, err
+func sleepWithContext(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
-func (c *OuraClient) DailyActivity(startDate, endDate string) ([]models.DailyActivity, error) {
-	var resp models.Response[models.DailyActivity]
-	err := c.get("daily_activity", dateRange(startDate, endDate), &resp)
-	return resp.Data, err
+func (c *OuraClient) DailySleep(ctx context.Context, startDate, endDate string) ([]models.DailySleep, error) {
+	return getAll[models.DailySleep](ctx, c, "daily_sleep", startDate, endDate)
 }
 
-func (c *OuraClient) DailyReadiness(startDate, endDate string) ([]models.DailyReadiness, error) {
-	var resp models.Response[models.DailyReadiness]
-	err := c.get("daily_readiness", dateRange(startDate, endDate), &resp)
-	return resp.Data, err
+func (c *OuraClient) DailyActivity(ctx context.Context, startDate, endDate string) ([]models.DailyActivity, error) {
+	return getAll[models.DailyActivity](ctx, c, "daily_activity", startDate, endDate)
 }
 
-func (c *OuraClient) get(path string, params url.Values, out any) error {
-	req, err := http.NewRequest(http.MethodGet, c.BaseURL+"/"+path, nil)
+func (c *OuraClient) DailyReadiness(
+	ctx context.Context,
+	startDate, endDate string,
+) ([]models.DailyReadiness, error) {
+	return getAll[models.DailyReadiness](ctx, c, "daily_readiness", startDate, endDate)
+}
+
+// getAll walks Oura's cursor pagination. Each page carries a next_token; the
+// loop stops when that token is empty. Results are appended in page order so the
+// caller sees the same order the API served.
+func getAll[T any](ctx context.Context, c *OuraClient, path, startDate, endDate string) ([]T, error) {
+	var all []T
+	nextToken := ""
+
+	for {
+		params := dateRange(startDate, endDate)
+		if nextToken != "" {
+			params.Set("next_token", nextToken)
+		}
+
+		var page models.Response[T]
+		if err := c.get(ctx, path, params, &page); err != nil {
+			return nil, err
+		}
+
+		all = append(all, page.Data...)
+		if page.NextToken == "" {
+			return all, nil
+		}
+		nextToken = page.NextToken
+	}
+}
+
+// WalkPages fetches each page for a resource and passes the raw response body
+// to fn. The bytes are the original API response, so callers can store them
+// without losing fields or null-vs-absent information.
+func (c *OuraClient) WalkPages(ctx context.Context, path, startDate, endDate string, fn func([]byte) error) error {
+	nextToken := ""
+	for {
+		params := dateRange(startDate, endDate)
+		if nextToken != "" {
+			params.Set("next_token", nextToken)
+		}
+
+		body, next, err := c.fetchPage(ctx, path, params)
+		if err != nil {
+			return err
+		}
+		if err := fn(body); err != nil {
+			return err
+		}
+		if next == "" {
+			return nil
+		}
+		nextToken = next
+	}
+}
+
+func (c *OuraClient) fetchPage(ctx context.Context, path string, params url.Values) ([]byte, string, error) {
+	const maxAttempts = 4
+
+	backoff := 500 * time.Millisecond
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/"+path, nil)
+		if err != nil {
+			return nil, "", fmt.Errorf("build %s request: %w", path, err)
+		}
+		req.URL.RawQuery = params.Encode()
+		req.Header.Set("Authorization", "Bearer "+c.Token)
+		req.Header.Set("User-Agent", version.UserAgent)
+
+		resp, err := c.HTTP.Do(req)
+		if err != nil {
+			return nil, "", fmt.Errorf("get %s: %w", path, err)
+		}
+
+		body, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			return nil, "", fmt.Errorf("read %s: %w", path, err)
+		}
+
+		if resp.StatusCode == http.StatusOK {
+			var envelope struct {
+				NextToken string `json:"next_token"`
+			}
+			if err := json.Unmarshal(body, &envelope); err != nil {
+				return nil, "", fmt.Errorf("decode %s: %w", path, err)
+			}
+			return body, envelope.NextToken, nil
+		}
+
+		if !shouldRetry(resp.StatusCode) || attempt == maxAttempts-1 {
+			msg := strings.TrimSpace(string(body[:min(len(body), 512)]))
+			return nil, "", fmt.Errorf("get %s: %s: %s", path, resp.Status, msg)
+		}
+
+		wait := retryDelay(resp.Header.Get("Retry-After"), backoff)
+		if err := c.sleep(ctx, wait); err != nil {
+			return nil, "", err
+		}
+		backoff *= 2
+		if backoff > 8*time.Second {
+			backoff = 8 * time.Second
+		}
+	}
+
+	return nil, "", fmt.Errorf("get %s: exhausted retries", path)
+}
+
+func shouldRetry(status int) bool {
+	return status == http.StatusTooManyRequests || status >= 500
+}
+
+func retryDelay(retryAfter string, fallback time.Duration) time.Duration {
+	if retryAfter == "" {
+		return fallback
+	}
+	seconds, err := time.ParseDuration(retryAfter + "s")
+	if err == nil && seconds > 0 {
+		if seconds > 8*time.Second {
+			return 8 * time.Second
+		}
+		return seconds
+	}
+	return fallback
+}
+
+func (c *OuraClient) get(ctx context.Context, path string, params url.Values, out any) error {
+	body, _, err := c.fetchPage(ctx, path, params)
 	if err != nil {
-		return fmt.Errorf("build %s request: %w", path, err)
+		return err
 	}
-	req.URL.RawQuery = params.Encode()
-	req.Header.Set("Authorization", "Bearer "+c.Token)
-	req.Header.Set("User-Agent", version.UserAgent)
-
-	resp, err := c.HTTP.Do(req)
-	if err != nil {
-		return fmt.Errorf("get %s: %w", path, err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("get %s: %s: %s", path, resp.Status, strings.TrimSpace(string(body)))
-	}
-
-	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+	if err := json.Unmarshal(body, out); err != nil {
 		return fmt.Errorf("decode %s: %w", path, err)
 	}
 	return nil
