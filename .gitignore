@@ -33,6 +33,9 @@ Thumbs.db
 .env
 .oura-tokens.json
 
+# Local Oura data dumps (personal health data)
+data/
+
 # task tracking
 plans/
 
