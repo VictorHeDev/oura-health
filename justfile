@@ -17,6 +17,18 @@ test *ARGS:
 auth:
     bash scripts/oauth-login.sh
 
+# Start local Postgres
+db-up:
+    docker compose up -d
+
+# Stop local Postgres (keeps data volume)
+db-down:
+    docker compose down
+
+# Open a psql shell in the running Postgres container
+db-psql:
+    docker compose exec postgres sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+
 # List recipes
 default:
     @just --list
