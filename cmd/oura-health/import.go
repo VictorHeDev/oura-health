@@ -47,16 +47,20 @@ func runImport(args []string) error {
 		return err
 	}
 
+	printImportCounts(opts.run, counts)
+	return nil
+}
+
+func printImportCounts(runDir string, counts map[string]int) {
 	names := make([]string, 0, len(counts))
 	for name := range counts {
 		names = append(names, name)
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		fmt.Fprintf(os.Stderr, "imported %d %s rows from %s\n", counts[name], name, opts.run)
+		fmt.Fprintf(os.Stderr, "imported %d %s rows from %s\n", counts[name], name, runDir)
 	}
 	if len(names) == 0 {
-		fmt.Fprintf(os.Stderr, "no known resources found in %s\n", opts.run)
+		fmt.Fprintf(os.Stderr, "no known resources found in %s\n", runDir)
 	}
-	return nil
 }

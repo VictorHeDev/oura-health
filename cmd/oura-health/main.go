@@ -32,6 +32,16 @@ func main() {
 				log.Fatal(err)
 			}
 			return
+		case "backfill":
+			if err := runBackfill(os.Args[2:]); err != nil {
+				log.Fatal(err)
+			}
+			return
+		case "sync":
+			if err := runSync(os.Args[2:]); err != nil {
+				log.Fatal(err)
+			}
+			return
 		}
 	}
 

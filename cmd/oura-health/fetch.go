@@ -36,6 +36,21 @@ type runRes struct {
 }
 
 func runFetch(args []string) error {
+	opts, err := parseFetchArgs(args)
+	if err != nil {
+		return err
+	}
+
+	finalDir, err := fetchRun(context.Background(), opts)
+	if err != nil {
+		return err
+	}
+
+	fmt.Fprintln(os.Stderr, finalDir)
+	return nil
+}
+
+func parseFetchArgs(args []string) (fetchOptions, error) {
 	fs := flag.NewFlagSet("fetch", flag.ContinueOnError)
 	opts := fetchOptions{
 		to:        time.Now().Format(time.DateOnly),
@@ -49,44 +64,46 @@ func runFetch(args []string) error {
 	fs.BoolVar(&opts.force, "force", false, "overwrite an existing run directory")
 
 	if err := fs.Parse(args); err != nil {
-		return err
+		return opts, err
 	}
 	if opts.from == "" || opts.out == "" {
 		fs.Usage()
-		return errors.New("missing required flags")
+		return opts, errors.New("missing required flags")
 	}
 	if _, err := time.Parse(time.DateOnly, opts.from); err != nil {
-		return fmt.Errorf("parse --from: %w", err)
+		return opts, fmt.Errorf("parse --from: %w", err)
 	}
 	if _, err := time.Parse(time.DateOnly, opts.to); err != nil {
-		return fmt.Errorf("parse --to: %w", err)
+		return opts, fmt.Errorf("parse --to: %w", err)
 	}
+	return opts, nil
+}
 
+func fetchRun(ctx context.Context, opts fetchOptions) (string, error) {
 	config.LoadEnv()
 
 	tokens, err := auth.Load(opts.tokenFile)
 	if err != nil {
-		return fmt.Errorf("load tokens: %w", err)
+		return "", fmt.Errorf("load tokens: %w", err)
 	}
 
-	ctx := context.Background()
 	if tokens.Expired() {
 		fmt.Fprintln(os.Stderr, "Access token expired, refreshing...")
 		if err := tokens.Refresh(ctx, config.GetClientID(), config.GetClientSecret()); err != nil {
-			return fmt.Errorf("refresh token: %w", err)
+			return "", fmt.Errorf("refresh token: %w", err)
 		}
 		if err := tokens.Save(opts.tokenFile); err != nil {
-			return fmt.Errorf("save tokens: %w", err)
+			return "", fmt.Errorf("save tokens: %w", err)
 		}
 	}
 
 	if err := os.MkdirAll(opts.out, 0o755); err != nil {
-		return fmt.Errorf("create output dir: %w", err)
+		return "", fmt.Errorf("create output dir: %w", err)
 	}
 
 	tmpDir, err := os.MkdirTemp(opts.out, ".tmp-")
 	if err != nil {
-		return fmt.Errorf("create temp dir: %w", err)
+		return "", fmt.Errorf("create temp dir: %w", err)
 	}
 	success := false
 	defer func() {
@@ -108,7 +125,7 @@ func runFetch(args []string) error {
 	for _, resource := range resources {
 		dir := filepath.Join(tmpDir, resource)
 		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("create %s dir: %w", resource, err)
+			return "", fmt.Errorf("create %s dir: %w", resource, err)
 		}
 
 		page := 0
@@ -123,38 +140,37 @@ func runFetch(args []string) error {
 			return nil
 		})
 		if err != nil {
-			return fmt.Errorf("fetch %s: %w", resource, err)
+			return "", fmt.Errorf("fetch %s: %w", resource, err)
 		}
 		meta.Resources[resource] = runRes{Pages: page}
 	}
 
 	metaBytes, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
-		return fmt.Errorf("encode meta: %w", err)
+		return "", fmt.Errorf("encode meta: %w", err)
 	}
 	metaBytes = append(metaBytes, '\n')
 	if err := os.WriteFile(filepath.Join(tmpDir, "meta.json"), metaBytes, 0o600); err != nil {
-		return fmt.Errorf("write meta: %w", err)
+		return "", fmt.Errorf("write meta: %w", err)
 	}
 
 	runName := time.Now().UTC().Format("2006-01-02T15-04-05Z")
 	finalDir := filepath.Join(opts.out, runName)
 	if _, err := os.Stat(finalDir); err == nil {
 		if !opts.force {
-			return fmt.Errorf("run directory already exists: %s (use --force to overwrite)", finalDir)
+			return "", fmt.Errorf("run directory already exists: %s (use --force to overwrite)", finalDir)
 		}
 		if err := os.RemoveAll(finalDir); err != nil {
-			return fmt.Errorf("remove existing run directory: %w", err)
+			return "", fmt.Errorf("remove existing run directory: %w", err)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("stat run directory: %w", err)
+		return "", fmt.Errorf("stat run directory: %w", err)
 	}
 
 	if err := os.Rename(tmpDir, finalDir); err != nil {
-		return fmt.Errorf("finalize run directory: %w", err)
+		return "", fmt.Errorf("finalize run directory: %w", err)
 	}
 	success = true
 
-	fmt.Fprintln(os.Stderr, finalDir)
-	return nil
+	return finalDir, nil
 }
