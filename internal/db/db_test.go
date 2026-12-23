@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func TestDailySleepTableExists(t *testing.T) {
+func TestDailyTablesExist(t *testing.T) {
 	databaseURL := os.Getenv("DATABASE_URL")
 	if databaseURL == "" {
 		t.Skip("DATABASE_URL not set")
@@ -22,19 +22,23 @@ func TestDailySleepTableExists(t *testing.T) {
 	}
 	defer conn.Close(ctx)
 
-	var regclass *string
-	if err := conn.QueryRow(ctx, "SELECT to_regclass('public.daily_sleep')::text").Scan(&regclass); err != nil {
-		t.Fatalf("query daily_sleep table: %v", err)
-	}
-	if regclass == nil || *regclass != "daily_sleep" {
-		t.Fatalf("daily_sleep table = %v, want daily_sleep", regclass)
-	}
+	tables := []string{"daily_sleep", "daily_activity", "daily_readiness"}
+	for _, table := range tables {
+		var regclass *string
+		query := "SELECT to_regclass('public." + table + "')::text"
+		if err := conn.QueryRow(ctx, query).Scan(&regclass); err != nil {
+			t.Fatalf("query %s table: %v", table, err)
+		}
+		if regclass == nil || *regclass != table {
+			t.Fatalf("%s table = %v, want %s", table, regclass, table)
+		}
 
-	var count int
-	if err := conn.QueryRow(ctx, "SELECT count(*) FROM daily_sleep").Scan(&count); err != nil {
-		t.Fatalf("count daily_sleep rows: %v", err)
-	}
-	if count < 0 {
-		t.Fatalf("count = %d, want >= 0", count)
+		var count int
+		if err := conn.QueryRow(ctx, "SELECT count(*) FROM "+table).Scan(&count); err != nil {
+			t.Fatalf("count %s rows: %v", table, err)
+		}
+		if count < 0 {
+			t.Fatalf("%s count = %d, want >= 0", table, count)
+		}
 	}
 }

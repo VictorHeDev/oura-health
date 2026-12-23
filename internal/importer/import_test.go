@@ -1,0 +1,168 @@
+package importer
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/VictorHeDev/oura-health/internal/db"
+	"github.com/jackc/pgx/v5"
+)
+
+func TestImportRunSynthesizedDirectory(t *testing.T) {
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("DATABASE_URL not set")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	conn, err := db.Open(ctx, databaseURL)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer conn.Close(ctx)
+
+	ids := []string{"test-sleep-1", "test-activity-1", "test-readiness-1"}
+	t.Cleanup(func() {
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cleanupCancel()
+		_, _ = conn.Exec(cleanupCtx, "DELETE FROM daily_sleep WHERE id = $1", ids[0])
+		_, _ = conn.Exec(cleanupCtx, "DELETE FROM daily_activity WHERE id = $1", ids[1])
+		_, _ = conn.Exec(cleanupCtx, "DELETE FROM daily_readiness WHERE id = $1", ids[2])
+	})
+	for i, table := range []string{"daily_sleep", "daily_activity", "daily_readiness"} {
+		if _, err := conn.Exec(ctx, "DELETE FROM "+table+" WHERE id = $1", ids[i]); err != nil {
+			t.Fatalf("cleanup %s: %v", table, err)
+		}
+	}
+
+	runDir := t.TempDir()
+	writeJSON(t, filepath.Join(runDir, "daily_sleep", "000.json"), `{
+  "data": [
+    {
+      "id": "test-sleep-1",
+      "day": "2024-01-01",
+      "score": 85,
+      "timestamp": "2024-01-01T00:00:00+00:00",
+      "contributors": {"deep_sleep": 70, "efficiency": 90}
+    }
+  ],
+  "next_token": null
+}`)
+	writeJSON(t, filepath.Join(runDir, "daily_activity", "000.json"), `{
+  "data": [
+    {
+      "id": "test-activity-1",
+      "day": "2024-01-01",
+      "score": 90,
+      "steps": 12345,
+      "active_calories": 500,
+      "total_calories": 2500,
+      "target_calories": 600,
+      "target_meters": 8000,
+      "meters_to_target": 0,
+      "sedentary_time": 30000,
+      "low_activity_time": 1000,
+      "medium_activity_time": 2000,
+      "high_activity_time": 3000,
+      "timestamp": "2024-01-01T00:00:00+00:00"
+    }
+  ],
+  "next_token": null
+}`)
+	writeJSON(t, filepath.Join(runDir, "daily_readiness", "000.json"), `{
+  "data": [
+    {
+      "id": "test-readiness-1",
+      "day": "2024-01-01",
+      "score": 88,
+      "temperature_deviation": 0.1,
+      "temperature_trend_deviation": -0.2,
+      "timestamp": "2024-01-01T00:00:00+00:00",
+      "contributors": {"resting_heart_rate": 80}
+    }
+  ],
+  "next_token": null
+}`)
+
+	counts, err := ImportRun(ctx, conn, runDir)
+	if err != nil {
+		t.Fatalf("ImportRun() error = %v", err)
+	}
+	wantCounts := map[string]int{
+		"daily_sleep":     1,
+		"daily_activity":  1,
+		"daily_readiness": 1,
+	}
+	for name, want := range wantCounts {
+		if counts[name] != want {
+			t.Fatalf("counts[%q] = %d, want %d", name, counts[name], want)
+		}
+	}
+
+	assertCount(t, ctx, conn, "daily_sleep", "test-sleep-1", 1)
+	assertCount(t, ctx, conn, "daily_activity", "test-activity-1", 1)
+	assertCount(t, ctx, conn, "daily_readiness", "test-readiness-1", 1)
+
+	var score int
+	if err := conn.QueryRow(ctx, "SELECT score FROM daily_sleep WHERE id = $1", "test-sleep-1").Scan(&score); err != nil {
+		t.Fatalf("query daily_sleep score: %v", err)
+	}
+	if score != 85 {
+		t.Fatalf("daily_sleep score = %d, want 85", score)
+	}
+
+	var steps int
+	if err := conn.QueryRow(ctx, "SELECT steps FROM daily_activity WHERE id = $1", "test-activity-1").Scan(&steps); err != nil {
+		t.Fatalf("query daily_activity steps: %v", err)
+	}
+	if steps != 12345 {
+		t.Fatalf("daily_activity steps = %d, want 12345", steps)
+	}
+
+	var temp float64
+	if err := conn.QueryRow(ctx, "SELECT temperature_deviation FROM daily_readiness WHERE id = $1", "test-readiness-1").Scan(&temp); err != nil {
+		t.Fatalf("query daily_readiness temperature_deviation: %v", err)
+	}
+	if temp != 0.1 {
+		t.Fatalf("daily_readiness temperature_deviation = %v, want 0.1", temp)
+	}
+
+	counts, err = ImportRun(ctx, conn, runDir)
+	if err != nil {
+		t.Fatalf("ImportRun() second pass error = %v", err)
+	}
+	for name, want := range wantCounts {
+		if counts[name] != want {
+			t.Fatalf("second pass counts[%q] = %d, want %d", name, counts[name], want)
+		}
+	}
+	assertCount(t, ctx, conn, "daily_sleep", "test-sleep-1", 1)
+	assertCount(t, ctx, conn, "daily_activity", "test-activity-1", 1)
+	assertCount(t, ctx, conn, "daily_readiness", "test-readiness-1", 1)
+}
+
+func writeJSON(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("mkdir %s: %v", path, err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatalf("write %s: %v", path, err)
+	}
+}
+
+func assertCount(t *testing.T, ctx context.Context, conn *pgx.Conn, table, id string, want int) {
+	t.Helper()
+	var got int
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM "+table+" WHERE id = $1", id).Scan(&got); err != nil {
+		t.Fatalf("count %s %s: %v", table, id, err)
+	}
+	if got != want {
+		t.Fatalf("%s count for %s = %d, want %d", table, id, got, want)
+	}
+}

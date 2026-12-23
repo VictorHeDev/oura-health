@@ -46,18 +46,53 @@ Scopes used: `daily`, `heartrate`, `workout` (plus `personal` to identify the ac
 ## Setup
 
 ```bash
-./scripts/oauth-login.sh   # one-time OAuth2 login
-go run ./cmd/oura-health   # print the last 7 days
+cp .env.example .env        # fill in CLIENT_ID and CLIENT_SECRET
+./scripts/oauth-login.sh    # one-time OAuth2 login, writes .oura-tokens.json
+go run ./cmd/oura-health    # print the last 7 days
 ```
 
-Fetch a date range as raw JSON pages:
+## Local database
+
+Start Postgres and apply migrations:
 
 ```bash
-go run ./cmd/oura-health fetch --from 2026-12-01 --out ./data
+just db-up
+just db-migrate-up
+```
+
+Open a SQL shell:
+
+```bash
+just psql    # psql inside the Postgres container
+just pgcli   # optional host pgcli
+```
+
+## Fetch, import, and sync
+
+Fetch a date range as raw JSON pages (no database writes):
+
+```bash
+go run ./cmd/oura-health fetch --from 2026-12-01 --out ./data --token-file ./.oura-tokens.json
 ```
 
 This writes a timestamped run directory under `./data/` with one file per page
 per resource.
+
+Import a saved run directory into Postgres:
+
+```bash
+go run ./cmd/oura-health import --run ./data/<run-dir>
+```
+
+Fetch and import in one step:
+
+```bash
+go run ./cmd/oura-health sync --lookback-days 7 --out ./data --token-file ./.oura-tokens.json
+go run ./cmd/oura-health backfill --from 2024-01-01 --out ./data --token-file ./.oura-tokens.json
+```
+
+`sync` and `backfill` write a local run directory, then upsert the data into
+Postgres. Re-running the same data is safe.
 
 ## Development
 
