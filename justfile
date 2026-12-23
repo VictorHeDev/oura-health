@@ -26,8 +26,12 @@ db-down:
     docker compose down
 
 # Open a psql shell in the running Postgres container
-db-psql:
+psql:
     docker compose exec postgres psql -U oura -d oura_health
+
+# Open a pgcli shell for the local Postgres database
+pgcli:
+    pgcli "postgres://oura:oura@127.0.0.1:5432/oura_health?sslmode=disable"
 
 # Apply database migrations
 db-migrate-up:
