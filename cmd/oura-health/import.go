@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"sort"
 
 	"github.com/VictorHeDev/oura-health/internal/config"
 	"github.com/VictorHeDev/oura-health/internal/db"
@@ -41,11 +42,21 @@ func runImport(args []string) error {
 	}
 	defer conn.Close(ctx)
 
-	count, err := importer.ImportDailySleep(ctx, conn, opts.run)
+	counts, err := importer.ImportRun(ctx, conn, opts.run)
 	if err != nil {
 		return err
 	}
 
-	fmt.Fprintf(os.Stderr, "imported %d daily_sleep rows from %s\n", count, opts.run)
+	names := make([]string, 0, len(counts))
+	for name := range counts {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		fmt.Fprintf(os.Stderr, "imported %d %s rows from %s\n", counts[name], name, opts.run)
+	}
+	if len(names) == 0 {
+		fmt.Fprintf(os.Stderr, "no known resources found in %s\n", opts.run)
+	}
 	return nil
 }
