@@ -49,13 +49,7 @@ func runBackfill(args []string) error {
 	}
 
 	ctx := context.Background()
-	runDir, err := fetchRun(ctx, fetchOptions{
-		from:      opts.from,
-		to:        opts.to,
-		out:       opts.out,
-		tokenFile: opts.tokenFile,
-		force:     opts.force,
-	})
+	runDir, err := fetchRun(ctx, fetchOptions(opts))
 	if err != nil {
 		return err
 	}
