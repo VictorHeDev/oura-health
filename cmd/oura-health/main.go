@@ -20,11 +20,29 @@ const (
 )
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "fetch" {
-		if err := runFetch(os.Args[2:]); err != nil {
-			log.Fatal(err)
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "fetch":
+			if err := runFetch(os.Args[2:]); err != nil {
+				log.Fatal(err)
+			}
+			return
+		case "import":
+			if err := runImport(os.Args[2:]); err != nil {
+				log.Fatal(err)
+			}
+			return
+		case "backfill":
+			if err := runBackfill(os.Args[2:]); err != nil {
+				log.Fatal(err)
+			}
+			return
+		case "sync":
+			if err := runSync(os.Args[2:]); err != nil {
+				log.Fatal(err)
+			}
+			return
 		}
-		return
 	}
 
 	config.LoadEnv()
