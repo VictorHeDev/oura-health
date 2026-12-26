@@ -117,7 +117,8 @@ func TestImportRunSynthesizedDirectory(t *testing.T) {
 	}
 
 	var steps int
-	if err := conn.QueryRow(ctx, "SELECT steps FROM daily_activity WHERE id = $1", "test-activity-1").Scan(&steps); err != nil {
+	stepsRow := conn.QueryRow(ctx, "SELECT steps FROM daily_activity WHERE id = $1", "test-activity-1")
+	if err := stepsRow.Scan(&steps); err != nil {
 		t.Fatalf("query daily_activity steps: %v", err)
 	}
 	if steps != 12345 {
@@ -125,7 +126,8 @@ func TestImportRunSynthesizedDirectory(t *testing.T) {
 	}
 
 	var temp float64
-	if err := conn.QueryRow(ctx, "SELECT temperature_deviation FROM daily_readiness WHERE id = $1", "test-readiness-1").Scan(&temp); err != nil {
+	tempRow := conn.QueryRow(ctx, "SELECT temperature_deviation FROM daily_readiness WHERE id = $1", "test-readiness-1")
+	if err := tempRow.Scan(&temp); err != nil {
 		t.Fatalf("query daily_readiness temperature_deviation: %v", err)
 	}
 	if temp != 0.1 {

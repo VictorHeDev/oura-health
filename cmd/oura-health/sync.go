@@ -29,7 +29,8 @@ func runSync(args []string) error {
 		tokenFile:    defaultTokenFile,
 	}
 
-	fs.IntVar(&opts.lookbackDays, "lookback-days", opts.lookbackDays, "number of days to look back from --to (inclusive window start)")
+	fs.IntVar(&opts.lookbackDays, "lookback-days", opts.lookbackDays,
+		"number of days to look back from --to (inclusive window start)")
 	fs.StringVar(&opts.to, "to", opts.to, "end date (YYYY-MM-DD)")
 	fs.StringVar(&opts.out, "out", "", "output directory for fetched run data, required")
 	fs.StringVar(&opts.tokenFile, "token-file", opts.tokenFile, "path to OAuth token JSON")
