@@ -7,11 +7,11 @@ datasources:
     access: proxy
     isDefault: true
     url: postgres:5432
-    database: $POSTGRES_DB
     user: $POSTGRES_USER
     secureJsonData:
       password: $POSTGRES_PASSWORD
     jsonData:
-      sslMode: disable
+      database: $POSTGRES_DB
+      sslmode: disable
       postgresVersion: 1900
       timescaledb: false
