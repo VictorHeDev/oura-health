@@ -115,7 +115,7 @@ func (c *OuraClient) fetchPage(ctx context.Context, path string, params url.Valu
 	const maxAttempts = 4
 
 	backoff := 500 * time.Millisecond
-	for attempt := 0; attempt < maxAttempts; attempt++ {
+	for i := range maxAttempts {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+"/"+path, nil)
 		if err != nil {
 			return nil, "", fmt.Errorf("build %s request: %w", path, err)
@@ -145,7 +145,7 @@ func (c *OuraClient) fetchPage(ctx context.Context, path string, params url.Valu
 			return body, envelope.NextToken, nil
 		}
 
-		if !shouldRetry(resp.StatusCode) || attempt == maxAttempts-1 {
+		if !shouldRetry(resp.StatusCode) || i == maxAttempts-1 {
 			msg := strings.TrimSpace(string(body[:min(len(body), 512)]))
 			return nil, "", fmt.Errorf("get %s: %s: %s", path, resp.Status, msg)
 		}

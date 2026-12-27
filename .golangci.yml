@@ -11,6 +11,7 @@ linters:
     - nilerr
     - nolintlint
     - usestdlibvars
+    - modernize
   settings:
     lll:
       line-length: 120
