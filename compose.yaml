@@ -16,5 +16,26 @@ services:
       timeout: 3s
       retries: 5
 
+  grafana:
+    image: grafana/grafana:13.4.1
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3030}:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      POSTGRES_USER: ${POSTGRES_USER:-oura}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-oura}
+      POSTGRES_DB: ${POSTGRES_DB:-oura_health}
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+
 volumes:
   oura_pgdata:
+  grafana_data:
