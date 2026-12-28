@@ -2,8 +2,13 @@ package main
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
+
+var allResources = []string{
+	"daily_sleep", "daily_activity", "daily_readiness", "sleep",
+}
 
 func TestSelectResources(t *testing.T) {
 	tests := []struct {
@@ -14,11 +19,7 @@ func TestSelectResources(t *testing.T) {
 		wantErr  bool
 	}{
 		{name: "one resource", resource: "sleep", want: []string{"sleep"}},
-		{
-			name: "all",
-			all:  true,
-			want: []string{"daily_sleep", "daily_activity", "daily_readiness", "sleep"},
-		},
+		{name: "all", all: true, want: allResources},
 		{name: "missing", wantErr: true},
 		{name: "unknown", resource: "unknown", wantErr: true},
 		{name: "both", resource: "sleep", all: true, wantErr: true},
@@ -33,5 +34,99 @@ func TestSelectResources(t *testing.T) {
 				t.Fatalf("selectResources() = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestParseResourceArgs(t *testing.T) {
+	tests := []struct {
+		name    string
+		args    []string
+		want    []string
+		wantErr string
+	}{
+		{name: "positional first", args: []string{"sleep", "--from", "2026-11-28"}, want: []string{"sleep"}},
+		{name: "positional last", args: []string{"--from", "2026-11-28", "sleep"}, want: []string{"sleep"}},
+		{name: "all first", args: []string{"--all", "--lookback-days", "14"}, want: allResources},
+		{name: "all last", args: []string{"--lookback-days", "14", "--all"}, want: allResources},
+		{name: "missing", args: []string{"--from", "2026-11-28"}, wantErr: "provide a resource or --all"},
+		{name: "conflict", args: []string{"sleep", "--all"}, wantErr: "cannot choose 1 resource and --all"},
+		{name: "two resources", args: []string{"sleep", "daily_readiness"}, wantErr: "provide at most one resource"},
+		{name: "unknown resource", args: []string{"heartrate"}, wantErr: `unsupported resource "heartrate"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resources, rest := splitResourceArgs(tt.args)
+			got, err := parseResources(resources)
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("parseResources(%v) error = %v, want %q", resources, err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil || !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("parseResources(%v) = %v, %v; want %v", resources, got, err, tt.want)
+			}
+			if len(rest) == 0 || rest[0] != "--from" && rest[0] != "--lookback-days" {
+				t.Fatalf("remaining flags = %v", rest)
+			}
+		})
+	}
+}
+
+func TestParseFetchArgs(t *testing.T) {
+	tests := []struct {
+		name     string
+		args     []string
+		wantRes  []string
+		wantFrom string
+		wantTo   string
+		wantErr  bool
+	}{
+		{
+			name:     "sleep with range",
+			args:     []string{"sleep", "--from", "2026-11-28", "--to", "2026-12-21", "--out", "./data"},
+			wantRes:  []string{"sleep"},
+			wantFrom: "2026-11-28",
+			wantTo:   "2026-12-21",
+		},
+		{
+			name:     "all with flags first",
+			args:     []string{"--from", "2026-11-28", "--out", "./data", "--all"},
+			wantRes:  allResources,
+			wantFrom: "2026-11-28",
+		},
+		{name: "missing resource", args: []string{"--from", "2026-11-28", "--out", "./data"}, wantErr: true},
+		{name: "missing from", args: []string{"sleep", "--out", "./data"}, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := parseFetchArgs(tt.args)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("parseFetchArgs() error = %v, want error %t", err, tt.wantErr)
+			}
+			if tt.wantErr {
+				return
+			}
+			if !reflect.DeepEqual(got.resources, tt.wantRes) || got.from != tt.wantFrom {
+				t.Fatalf("parseFetchArgs() = %+v, want %v from %s", got, tt.wantRes, tt.wantFrom)
+			}
+			if tt.wantTo != "" && got.to != tt.wantTo {
+				t.Fatalf("to = %q, want %q", got.to, tt.wantTo)
+			}
+		})
+	}
+}
+
+func TestParseSyncArgs(t *testing.T) {
+	args := []string{"sleep", "--lookback-days", "14", "--to", "2026-12-28", "--out", "./data"}
+	got, err := parseSyncArgs(args)
+	if err != nil {
+		t.Fatalf("parseSyncArgs() error = %v", err)
+	}
+	if !reflect.DeepEqual(got.resources, []string{"sleep"}) || got.from != "2026-12-15" || got.to != "2026-12-28" {
+		t.Fatalf("parseSyncArgs() = %+v", got)
+	}
+	if _, err := parseSyncArgs([]string{"--lookback-days", "14", "--out", "./data"}); err == nil {
+		t.Fatal("parseSyncArgs() accepted missing resource")
 	}
 }

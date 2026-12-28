@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,6 +20,7 @@ type fetchOptions struct {
 	out       string
 	tokenFile string
 	force     bool
+	resources []string
 }
 
 type runMeta struct {
@@ -51,32 +51,7 @@ func runFetch(args []string) error {
 }
 
 func parseFetchArgs(args []string) (fetchOptions, error) {
-	fs := flag.NewFlagSet("fetch", flag.ContinueOnError)
-	opts := fetchOptions{
-		to:        time.Now().Format(time.DateOnly),
-		tokenFile: defaultTokenFile,
-	}
-
-	fs.StringVar(&opts.from, "from", "", "start date (YYYY-MM-DD), required")
-	fs.StringVar(&opts.to, "to", opts.to, "end date (YYYY-MM-DD)")
-	fs.StringVar(&opts.out, "out", "", "output directory, required")
-	fs.StringVar(&opts.tokenFile, "token-file", opts.tokenFile, "path to OAuth token JSON")
-	fs.BoolVar(&opts.force, "force", false, "overwrite an existing run directory")
-
-	if err := fs.Parse(args); err != nil {
-		return opts, err
-	}
-	if opts.from == "" || opts.out == "" {
-		fs.Usage()
-		return opts, errors.New("missing required flags")
-	}
-	if _, err := time.Parse(time.DateOnly, opts.from); err != nil {
-		return opts, fmt.Errorf("parse --from: %w", err)
-	}
-	if _, err := time.Parse(time.DateOnly, opts.to); err != nil {
-		return opts, fmt.Errorf("parse --to: %w", err)
-	}
-	return opts, nil
+	return parseDateRangeArgs("fetch", args)
 }
 
 func fetchRun(ctx context.Context, opts fetchOptions) (string, error) {
@@ -113,7 +88,7 @@ func fetchRun(ctx context.Context, opts fetchOptions) (string, error) {
 	}()
 
 	oura := client.NewOuraClient(tokens.AccessToken)
-	resources := []string{"daily_sleep", "daily_activity", "daily_readiness"}
+	resources := opts.resources
 	meta := runMeta{
 		Version:   1,
 		From:      opts.from,

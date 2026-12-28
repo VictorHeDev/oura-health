@@ -20,16 +20,16 @@ Track my personal Oura Ring health data: pull it from the [Oura API v2](https://
 
 ## What data
 
-Core resources from `/v2/usercollection/`:
+Core resources from `/v2/usercollection/`. The CLI currently supports the first four; `--all` selects those four and does not request `workout` or `heartrate` yet.
 
-| Endpoint | What it is |
-|---|---|
-| `daily_sleep` | nightly sleep score + contributors |
-| `daily_activity` | steps, calories, activity times, targets |
-| `daily_readiness` | readiness score + contributors |
-| `sleep` | per-period detail (stages, HRV, HR, breath) |
-| `workout` | exercise sessions |
-| `heartrate` | continuous heart-rate samples |
+| Endpoint | Supported by CLI | What it is |
+|---|---|---|
+| `daily_sleep` | yes | nightly sleep score + contributors |
+| `daily_activity` | yes | steps, calories, activity times, targets |
+| `daily_readiness` | yes | readiness score + contributors |
+| `sleep` | yes | per-period detail (stages, HRV, HR, breath) |
+| `workout` | no | exercise sessions |
+| `heartrate` | no | continuous heart-rate samples |
 
 ## Authentication
 
@@ -69,10 +69,15 @@ just pgcli   # optional host pgcli
 
 ## Fetch, import, and sync
 
+`fetch`, `backfill`, and `sync` require either one supported resource as a
+positional argument or `--all` for all supported resources. Unsupported or
+conflicting selections are rejected before any Oura request. `--to` is
+optional and defaults to today.
+
 Fetch a date range as raw JSON pages (no database writes):
 
 ```bash
-go run ./cmd/oura-health fetch --from 2026-12-01 --out ./data --token-file ./.oura-tokens.json
+go run ./cmd/oura-health fetch sleep --from 2026-12-01 --out ./data --token-file ./.oura-tokens.json
 ```
 
 This writes a timestamped run directory under `./data/` with one file per page
@@ -87,12 +92,14 @@ go run ./cmd/oura-health import --run ./data/<run-dir>
 Fetch and import in one step:
 
 ```bash
-go run ./cmd/oura-health sync --lookback-days 7 --out ./data --token-file ./.oura-tokens.json
-go run ./cmd/oura-health backfill --from 2024-01-01 --out ./data --token-file ./.oura-tokens.json
+go run ./cmd/oura-health sync sleep --lookback-days 14 --out ./data --token-file ./.oura-tokens.json
+go run ./cmd/oura-health backfill --all --from 2024-01-01 --out ./data --token-file ./.oura-tokens.json
 ```
 
 `sync` and `backfill` write a local run directory, then upsert the data into
-Postgres. Re-running the same data is safe.
+Postgres. Re-running the same data is safe. For scheduled sync, prefer an
+explicit resource: `--all` will automatically include new resources as support
+is added.
 
 ## Development
 
