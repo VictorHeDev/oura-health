@@ -4,12 +4,91 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/VictorHeDev/oura-health/internal/db"
 	"github.com/jackc/pgx/v5"
 )
+
+func TestImportSleepPeriodsValidation(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+		want string
+	}{
+		{name: "missing id", body: `{"data":[{"day":"2024-01-01"}]}`, want: "missing id"},
+		{name: "null id", body: `{"data":[{"id":null,"day":"2024-01-01"}]}`, want: "missing id"},
+		{name: "empty id", body: `{"data":[{"id":"","day":"2024-01-01"}]}`, want: "missing id"},
+		{name: "missing day", body: `{"data":[{"id":"test-period"}]}`, want: "missing day"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			runDir := t.TempDir()
+			writeJSON(t, filepath.Join(runDir, "sleep", "000.json"), tt.body)
+			_, err := ImportSleepPeriods(t.Context(), nil, runDir)
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("ImportSleepPeriods() error = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestImportSleepPeriods(t *testing.T) {
+	databaseURL := os.Getenv("DATABASE_URL")
+	if databaseURL == "" {
+		t.Skip("DATABASE_URL not set")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	conn, err := db.Open(ctx, databaseURL)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer conn.Close(ctx)
+	if _, err := conn.Exec(ctx, `
+CREATE TEMP TABLE sleep_periods (
+    id text PRIMARY KEY,
+    day date NOT NULL,
+    raw jsonb NOT NULL
+)`); err != nil {
+		t.Fatalf("create temp table: %v", err)
+	}
+
+	runDir := t.TempDir()
+	path := filepath.Join(runDir, "sleep", "000.json")
+	writeJSON(t, path, `{"data":[
+		{"id":"test-period-1","day":"2024-01-01","total_sleep_duration":100},
+		{"id":"test-period-2","day":"2024-01-01","total_sleep_duration":50}
+	]}`)
+	for range 2 {
+		count, err := ImportSleepPeriods(ctx, conn, runDir)
+		if err != nil || count != 2 {
+			t.Fatalf("ImportSleepPeriods() = %d, %v; want 2, nil", count, err)
+		}
+	}
+	var count int
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM sleep_periods").Scan(&count); err != nil || count != 2 {
+		t.Fatalf("sleep period count = %d, error = %v; want 2, nil", count, err)
+	}
+
+	writeJSON(t, path, `{"data":[
+		{"id":"test-period-1","day":"2024-01-02","total_sleep_duration":120,"extra":"preserved"}
+	]}`)
+	if _, err := ImportSleepPeriods(ctx, conn, runDir); err != nil {
+		t.Fatalf("ImportSleepPeriods() update: %v", err)
+	}
+	var day, extra string
+	var duration int
+	err = conn.QueryRow(ctx, `
+SELECT day::text, (raw->>'total_sleep_duration')::int, raw->>'extra'
+FROM sleep_periods WHERE id = $1`, "test-period-1").Scan(&day, &duration, &extra)
+	if err != nil || day != "2024-01-02" || duration != 120 || extra != "preserved" {
+		t.Fatalf("updated period = %q, %d, %q; error = %v", day, duration, extra, err)
+	}
+}
 
 func TestImportRunSynthesizedDirectory(t *testing.T) {
 	databaseURL := os.Getenv("DATABASE_URL")
