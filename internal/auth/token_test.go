@@ -2,12 +2,37 @@ package auth
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
+
+func TestRefreshErrorOmitsResponseBody(t *testing.T) {
+	const sensitiveMarker = "synthetic-sensitive-response"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(sensitiveMarker))
+	}))
+	t.Cleanup(server.Close)
+
+	tokens := &Tokens{RefreshToken: "test-refresh-token"}
+	err := tokens.refresh(context.Background(), "client-id", "client-secret", server.Client(), server.URL)
+	if err == nil {
+		t.Fatal("refresh() error = nil, want an error")
+	}
+	if !strings.Contains(err.Error(), "401") {
+		t.Errorf("error = %q, want it to mention 401", err)
+	}
+	if strings.Contains(err.Error(), sensitiveMarker) {
+		t.Errorf("error = %q, must not include the response body", err)
+	}
+}
 
 func TestExpired(t *testing.T) {
 	now := time.Now()

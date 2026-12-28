@@ -98,10 +98,11 @@ func TestDailySleepFollowsNextToken(t *testing.T) {
 
 func TestGetReturnsErrorAfter429Retries(t *testing.T) {
 	var calls int
+	const sensitiveMarker = "synthetic-sensitive-response"
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		w.WriteHeader(http.StatusTooManyRequests)
-		_, _ = w.Write([]byte(`{"detail":"slow down"}`))
+		_, _ = w.Write([]byte(`{"detail":"synthetic-sensitive-response"}`))
 	})
 	c.sleep = func(context.Context, time.Duration) error { return nil }
 
@@ -112,6 +113,9 @@ func TestGetReturnsErrorAfter429Retries(t *testing.T) {
 	if !strings.Contains(err.Error(), "429") {
 		t.Errorf("error = %q, want it to mention 429", err)
 	}
+	if strings.Contains(err.Error(), sensitiveMarker) {
+		t.Errorf("error = %q, must not include the response body", err)
+	}
 	if calls != 4 {
 		t.Fatalf("calls = %d, want 4 (one attempt plus 3 retries)", calls)
 	}
@@ -119,10 +123,11 @@ func TestGetReturnsErrorAfter429Retries(t *testing.T) {
 
 func TestGetDoesNotRetryNonRetryableStatus(t *testing.T) {
 	var calls int
+	const sensitiveMarker = "synthetic-sensitive-response"
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte(`{"detail":"bad request"}`))
+		_, _ = w.Write([]byte(`{"detail":"synthetic-sensitive-response"}`))
 	})
 
 	_, err := c.DailySleep(t.Context(), "2026-12-05", "2026-12-06")
@@ -131,6 +136,9 @@ func TestGetDoesNotRetryNonRetryableStatus(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "400") {
 		t.Errorf("error = %q, want it to mention 400", err)
+	}
+	if strings.Contains(err.Error(), sensitiveMarker) {
+		t.Errorf("error = %q, must not include the response body", err)
 	}
 	if calls != 1 {
 		t.Fatalf("calls = %d, want 1", calls)
