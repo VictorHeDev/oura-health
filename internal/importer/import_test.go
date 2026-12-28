@@ -2,6 +2,7 @@ package importer
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,38 @@ import (
 	"github.com/VictorHeDev/oura-health/internal/db"
 	"github.com/jackc/pgx/v5"
 )
+
+func TestStripSleepPeriodFields(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{
+			name: "removes target fields and preserves unknown values and precision",
+			raw: `{"ring_id":"private","low_battery_alert":true,` +
+				`"duration":12345678901234567890.123456789,"extra":{"value":null}}`,
+			want: `{"duration":12345678901234567890.123456789,"extra":{"value":null}}`,
+		},
+		{
+			name: "preserves null and absent distinction",
+			raw:  `{"ring_id":null,"extra":null}`,
+			want: `{"extra":null}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := stripSleepPeriodFields(json.RawMessage(tt.raw))
+			if err != nil {
+				t.Fatalf("stripSleepPeriodFields() error = %v", err)
+			}
+			if string(got) != tt.want {
+				t.Fatalf("stripSleepPeriodFields() = %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
 
 func TestImportSleepPeriodsValidation(t *testing.T) {
 	tests := []struct {
