@@ -20,16 +20,14 @@ Track my personal Oura Ring health data: pull it from the [Oura API v2](https://
 
 ## What data
 
-Core resources from `/v2/usercollection/`. The CLI currently supports the first four; `--all` selects those four and does not request `workout` or `heartrate` yet.
+Resources currently supported by the CLI from `/v2/usercollection/`. `--all` selects all of them.
 
-| Endpoint | Supported by CLI | What it is |
-|---|---|---|
-| `daily_sleep` | yes | nightly sleep score + contributors |
-| `daily_activity` | yes | steps, calories, activity times, targets |
-| `daily_readiness` | yes | readiness score + contributors |
-| `sleep` | yes | per-period detail (stages, HRV, HR, breath) |
-| `workout` | no | exercise sessions |
-| `heartrate` | no | continuous heart-rate samples |
+| Endpoint | What it is |
+|---|---|
+| `daily_sleep` | nightly sleep score + contributors |
+| `daily_activity` | steps, calories, activity times, targets |
+| `daily_readiness` | readiness score + contributors |
+| `sleep` | per-period detail (stages, HRV, HR, breath) |
 
 ## Authentication
 

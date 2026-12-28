@@ -41,18 +41,20 @@ func splitResourceArgs(args []string) (resourceArgs, flagArgs []string) {
 		"-token-file": true, "--token-file": true,
 		"-lookback-days": true, "--lookback-days": true,
 	}
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
+	takeValue := false
+	for _, arg := range args {
+		if takeValue {
+			flagArgs = append(flagArgs, arg)
+			takeValue = false
+			continue
+		}
 		if arg == "--all" || !strings.HasPrefix(arg, "-") {
 			resourceArgs = append(resourceArgs, arg)
 			continue
 		}
 		flagArgs = append(flagArgs, arg)
-		name, _, _ := strings.Cut(arg, "=")
-		if flagsWithValues[name] && !strings.Contains(arg, "=") && i+1 < len(args) {
-			i++
-			flagArgs = append(flagArgs, args[i])
-		}
+		name, _, hasValue := strings.Cut(arg, "=")
+		takeValue = !hasValue && flagsWithValues[name]
 	}
 	return resourceArgs, flagArgs
 }

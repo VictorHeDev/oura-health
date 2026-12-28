@@ -36,7 +36,7 @@ type runRes struct {
 }
 
 func runFetch(args []string) error {
-	opts, err := parseFetchArgs(args)
+	opts, err := parseDateRangeArgs("fetch", args)
 	if err != nil {
 		return err
 	}
@@ -48,10 +48,6 @@ func runFetch(args []string) error {
 
 	fmt.Fprintln(os.Stderr, finalDir)
 	return nil
-}
-
-func parseFetchArgs(args []string) (fetchOptions, error) {
-	return parseDateRangeArgs("fetch", args)
 }
 
 func fetchRun(ctx context.Context, opts fetchOptions) (string, error) {

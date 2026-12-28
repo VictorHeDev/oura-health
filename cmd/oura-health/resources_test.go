@@ -100,15 +100,15 @@ func TestParseFetchArgs(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := parseFetchArgs(tt.args)
+			got, err := parseDateRangeArgs("fetch", tt.args)
 			if (err != nil) != tt.wantErr {
-				t.Fatalf("parseFetchArgs() error = %v, want error %t", err, tt.wantErr)
+				t.Fatalf("parseDateRangeArgs() error = %v, want error %t", err, tt.wantErr)
 			}
 			if tt.wantErr {
 				return
 			}
 			if !reflect.DeepEqual(got.resources, tt.wantRes) || got.from != tt.wantFrom {
-				t.Fatalf("parseFetchArgs() = %+v, want %v from %s", got, tt.wantRes, tt.wantFrom)
+				t.Fatalf("parseDateRangeArgs() = %+v, want %v from %s", got, tt.wantRes, tt.wantFrom)
 			}
 			if tt.wantTo != "" && got.to != tt.wantTo {
 				t.Fatalf("to = %q, want %q", got.to, tt.wantTo)

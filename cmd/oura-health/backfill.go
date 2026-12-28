@@ -11,7 +11,7 @@ import (
 )
 
 func runBackfill(args []string) error {
-	opts, err := parseBackfillArgs(args)
+	opts, err := parseDateRangeArgs("backfill", args)
 	if err != nil {
 		return err
 	}
@@ -36,8 +36,4 @@ func runBackfill(args []string) error {
 	}
 	printImportCounts(runDir, counts)
 	return nil
-}
-
-func parseBackfillArgs(args []string) (fetchOptions, error) {
-	return parseDateRangeArgs("backfill", args)
 }
