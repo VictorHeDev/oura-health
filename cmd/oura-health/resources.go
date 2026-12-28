@@ -33,53 +33,46 @@ func selectResources(resource string, all bool) ([]string, error) {
 	return nil, fmt.Errorf("unsupported resource %q", resource)
 }
 
-func splitResourceArgs(args []string) (resourceArgs, flagArgs []string) {
-	flagsWithValues := map[string]bool{
-		"-from": true, "--from": true,
-		"-to": true, "--to": true,
-		"-out": true, "--out": true,
-		"-token-file": true, "--token-file": true,
-		"-lookback-days": true, "--lookback-days": true,
-	}
+func parseResourceFlags(fs *flag.FlagSet, opts *fetchOptions, args []string) error {
+	var resources []string
+	var all bool
+	var flagArgs []string
 	takeValue := false
-	for _, arg := range args {
+	for i, arg := range args {
+		if arg == "--" {
+			resources = append(resources, args[i+1:]...)
+			break
+		}
 		if takeValue {
 			flagArgs = append(flagArgs, arg)
 			takeValue = false
 			continue
 		}
-		if arg == "--all" || !strings.HasPrefix(arg, "-") {
-			resourceArgs = append(resourceArgs, arg)
+		if arg == "--all" {
+			all = true
+			continue
+		}
+		if !strings.HasPrefix(arg, "-") {
+			resources = append(resources, arg)
 			continue
 		}
 		flagArgs = append(flagArgs, arg)
 		name, _, hasValue := strings.Cut(arg, "=")
-		takeValue = !hasValue && flagsWithValues[name]
+		takeValue = !hasValue && expectsValue(fs, name)
 	}
-	return resourceArgs, flagArgs
-}
-
-func parseResources(args []string) ([]string, error) {
-	var resource string
-	var all bool
-	var positional []string
-	for _, arg := range args {
-		switch {
-		case arg == "--all":
-			all = true
-		case strings.HasPrefix(arg, "-"):
-			return nil, fmt.Errorf("unknown flag %q", arg)
-		default:
-			positional = append(positional, arg)
-		}
+	if err := fs.Parse(flagArgs); err != nil {
+		return err
 	}
-	if len(positional) > 1 {
-		return nil, errors.New("provide at most one resource")
+	if len(resources) > 1 {
+		return errors.New("provide at most one resource")
 	}
-	if len(positional) == 1 {
-		resource = positional[0]
+	resource := ""
+	if len(resources) == 1 {
+		resource = resources[0]
 	}
-	return selectResources(resource, all)
+	var err error
+	opts.resources, err = selectResources(resource, all)
+	return err
 }
 
 func parseDateRangeArgs(command string, args []string) (fetchOptions, error) {
@@ -95,13 +88,7 @@ func parseDateRangeArgs(command string, args []string) (fetchOptions, error) {
 	fs.StringVar(&opts.tokenFile, "token-file", opts.tokenFile, "path to OAuth token JSON")
 	fs.BoolVar(&opts.force, "force", false, "overwrite an existing run directory")
 
-	resources, rest := splitResourceArgs(args)
-	var err error
-	opts.resources, err = parseResources(resources)
-	if err != nil {
-		return opts, err
-	}
-	if err := fs.Parse(rest); err != nil {
+	if err := parseResourceFlags(fs, &opts, args); err != nil {
 		return opts, err
 	}
 	if opts.from == "" || opts.out == "" {
@@ -115,4 +102,13 @@ func parseDateRangeArgs(command string, args []string) (fetchOptions, error) {
 		return opts, fmt.Errorf("parse --to: %w", err)
 	}
 	return opts, nil
+}
+
+func expectsValue(fs *flag.FlagSet, name string) bool {
+	f := fs.Lookup(strings.TrimLeft(name, "-"))
+	if f == nil {
+		return false
+	}
+	b, ok := f.Value.(interface{ IsBoolFlag() bool })
+	return !ok || !b.IsBoolFlag()
 }

@@ -56,13 +56,7 @@ func parseSyncArgs(args []string) (fetchOptions, error) {
 	fs.StringVar(&opts.tokenFile, "token-file", opts.tokenFile, "path to OAuth token JSON")
 	fs.BoolVar(&opts.force, "force", false, "overwrite an existing run directory")
 
-	resources, rest := splitResourceArgs(args)
-	var err error
-	opts.resources, err = parseResources(resources)
-	if err != nil {
-		return opts, err
-	}
-	if err := fs.Parse(rest); err != nil {
+	if err := parseResourceFlags(fs, &opts, args); err != nil {
 		return opts, err
 	}
 	if opts.out == "" {

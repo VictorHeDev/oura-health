@@ -1,6 +1,7 @@
 package main
 
 import (
+	"flag"
 	"reflect"
 	"strings"
 	"testing"
@@ -52,22 +53,39 @@ func TestParseResourceArgs(t *testing.T) {
 		{name: "conflict", args: []string{"sleep", "--all"}, wantErr: "cannot choose 1 resource and --all"},
 		{name: "two resources", args: []string{"sleep", "daily_readiness"}, wantErr: "provide at most one resource"},
 		{name: "unknown resource", args: []string{"heartrate"}, wantErr: `unsupported resource "heartrate"`},
+		{name: "unknown flag takes precedence", args: []string{"--unknown"}, wantErr: "flag provided but not defined"},
+		{
+			name: "unknown flag with values", args: []string{"--unknown", "value", "sleep"},
+			wantErr: "flag provided but not defined",
+		},
+		{name: "missing flag value takes precedence", args: []string{"sleep", "--from"}, wantErr: "flag needs an argument"},
+		{name: "resource after terminator", args: []string{"--", "sleep"}, want: []string{"sleep"}},
+		{
+			name: "resource after a flag and terminator",
+			args: []string{"--from", "2026-11-28", "--", "sleep"},
+			want: []string{"sleep"},
+		},
+		{
+			name:    "two resources around terminator",
+			args:    []string{"sleep", "--", "daily_sleep"},
+			wantErr: "provide at most one resource",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			resources, rest := splitResourceArgs(tt.args)
-			got, err := parseResources(resources)
+			fs := flag.NewFlagSet("test", flag.ContinueOnError)
+			fs.String("from", "", "")
+			fs.Int("lookback-days", 7, "")
+			var opts fetchOptions
+			err := parseResourceFlags(fs, &opts, tt.args)
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
-					t.Fatalf("parseResources(%v) error = %v, want %q", resources, err, tt.wantErr)
+					t.Fatalf("parseResourceFlags(%v) error = %v, want %q", tt.args, err, tt.wantErr)
 				}
 				return
 			}
-			if err != nil || !reflect.DeepEqual(got, tt.want) {
-				t.Fatalf("parseResources(%v) = %v, %v; want %v", resources, got, err, tt.want)
-			}
-			if len(rest) == 0 || rest[0] != "--from" && rest[0] != "--lookback-days" {
-				t.Fatalf("remaining flags = %v", rest)
+			if err != nil || !reflect.DeepEqual(opts.resources, tt.want) {
+				t.Fatalf("parseResourceFlags(%v) = %v, %v; want %v", tt.args, opts.resources, err, tt.want)
 			}
 		})
 	}
