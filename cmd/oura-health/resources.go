@@ -17,13 +17,13 @@ var supportedResources = [...]string{
 
 func selectResources(resource string, all bool) ([]string, error) {
 	if all && resource != "" {
-		return nil, fmt.Errorf("cannot choose 1 resource and --all")
+		return nil, errors.New("cannot choose 1 resource and --all")
 	}
 	if all {
 		return append([]string(nil), supportedResources[:]...), nil
 	}
 	if resource == "" {
-		return nil, fmt.Errorf("provide a resource or --all")
+		return nil, errors.New("provide a resource or --all")
 	}
 	for _, supported := range supportedResources {
 		if resource == supported {
