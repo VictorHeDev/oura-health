@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -73,6 +72,15 @@ func (t *Tokens) Expired() bool {
 // Refresh exchanges the refresh token for a new token pair. Oura rotates
 // refresh tokens, so the receiver is mutated and the caller must Save it.
 func (t *Tokens) Refresh(ctx context.Context, clientID, clientSecret string) error {
+	return t.refresh(ctx, clientID, clientSecret, http.DefaultClient, tokenURL)
+}
+
+func (t *Tokens) refresh(
+	ctx context.Context,
+	clientID, clientSecret string,
+	client *http.Client,
+	endpoint string,
+) error {
 	form := url.Values{
 		"grant_type":    {"refresh_token"},
 		"refresh_token": {t.RefreshToken},
@@ -80,22 +88,21 @@ func (t *Tokens) Refresh(ctx context.Context, clientID, clientSecret string) err
 		"client_secret": {clientSecret},
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tokenURL, strings.NewReader(form.Encode()))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
 		return fmt.Errorf("build token request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("User-Agent", version.UserAgent)
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("token request: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("token refresh failed: %s: %s", resp.Status, strings.TrimSpace(string(body)))
+		return fmt.Errorf("token refresh failed: %s", resp.Status)
 	}
 
 	var next Tokens

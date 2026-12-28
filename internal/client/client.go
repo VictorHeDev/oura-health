@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/VictorHeDev/oura-health/internal/models"
@@ -146,8 +145,7 @@ func (c *OuraClient) fetchPage(ctx context.Context, path string, params url.Valu
 		}
 
 		if !shouldRetry(resp.StatusCode) || i == maxAttempts-1 {
-			msg := strings.TrimSpace(string(body[:min(len(body), 512)]))
-			return nil, "", fmt.Errorf("get %s: %s: %s", path, resp.Status, msg)
+			return nil, "", fmt.Errorf("get %s: %s", path, resp.Status)
 		}
 
 		wait := retryDelay(resp.Header.Get("Retry-After"), backoff)

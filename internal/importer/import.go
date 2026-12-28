@@ -25,6 +25,7 @@ func ImportRun(ctx context.Context, conn *pgx.Conn, runDir string) (map[string]i
 		{name: "daily_sleep", fn: ImportDailySleep},
 		{name: "daily_activity", fn: ImportDailyActivity},
 		{name: "daily_readiness", fn: ImportDailyReadiness},
+		{name: "sleep", fn: ImportSleepPeriods},
 	}
 
 	for _, imp := range importers {
@@ -81,6 +82,11 @@ type dailySleepRow struct {
 	Score *int   `json:"score"`
 }
 
+type sleepPeriodRow struct {
+	ID  string `json:"id"`
+	Day string `json:"day"`
+}
+
 func ImportDailySleep(ctx context.Context, conn *pgx.Conn, runDir string) (int, error) {
 	names, pages, err := readPages(runDir, "daily_sleep")
 	if err != nil {
@@ -113,6 +119,44 @@ WHERE daily_sleep.raw IS DISTINCT FROM EXCLUDED.raw
 `, row.ID, row.Day, row.Score, []byte(raw))
 			if err != nil {
 				return 0, fmt.Errorf("upsert %s (%s): %w", row.ID, path, err)
+			}
+			count++
+		}
+	}
+	return count, nil
+}
+
+func ImportSleepPeriods(ctx context.Context, conn *pgx.Conn, runDir string) (int, error) {
+	names, pages, err := readPages(runDir, "sleep")
+	if err != nil {
+		return 0, err
+	}
+
+	count := 0
+	for i, p := range pages {
+		path := names[i]
+		for j, raw := range p.Data {
+			var row sleepPeriodRow
+			if err := json.Unmarshal(raw, &row); err != nil {
+				return 0, fmt.Errorf("decode %s item %d: %w", path, j, err)
+			}
+			if row.ID == "" {
+				return 0, fmt.Errorf("decode %s item %d: missing id", path, j)
+			}
+			if row.Day == "" {
+				return 0, fmt.Errorf("decode %s item %d: missing day", path, j)
+			}
+
+			_, err := conn.Exec(ctx, `
+INSERT INTO sleep_periods (id, day, raw)
+VALUES ($1, $2, $3)
+ON CONFLICT (id) DO UPDATE
+  SET day = EXCLUDED.day,
+      raw = EXCLUDED.raw
+WHERE sleep_periods.raw IS DISTINCT FROM EXCLUDED.raw
+`, row.ID, row.Day, []byte(raw))
+			if err != nil {
+				return 0, fmt.Errorf("upsert %s item %d: %w", path, j, err)
 			}
 			count++
 		}

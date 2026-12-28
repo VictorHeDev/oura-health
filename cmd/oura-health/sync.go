@@ -13,53 +13,14 @@ import (
 	"github.com/VictorHeDev/oura-health/internal/importer"
 )
 
-type syncOptions struct {
-	lookbackDays int
-	to           string
-	out          string
-	tokenFile    string
-	force        bool
-}
-
 func runSync(args []string) error {
-	fs := flag.NewFlagSet("sync", flag.ContinueOnError)
-	opts := syncOptions{
-		lookbackDays: 7,
-		to:           time.Now().Format(time.DateOnly),
-		tokenFile:    defaultTokenFile,
-	}
-
-	fs.IntVar(&opts.lookbackDays, "lookback-days", opts.lookbackDays,
-		"number of days to look back from --to (inclusive window start)")
-	fs.StringVar(&opts.to, "to", opts.to, "end date (YYYY-MM-DD)")
-	fs.StringVar(&opts.out, "out", "", "output directory for fetched run data, required")
-	fs.StringVar(&opts.tokenFile, "token-file", opts.tokenFile, "path to OAuth token JSON")
-	fs.BoolVar(&opts.force, "force", false, "overwrite an existing run directory")
-
-	if err := fs.Parse(args); err != nil {
+	opts, err := parseSyncArgs(args)
+	if err != nil {
 		return err
 	}
-	if opts.out == "" {
-		fs.Usage()
-		return errors.New("missing required flags")
-	}
-	if opts.lookbackDays < 1 {
-		return errors.New("--lookback-days must be >= 1")
-	}
-	end, err := time.Parse(time.DateOnly, opts.to)
-	if err != nil {
-		return fmt.Errorf("parse --to: %w", err)
-	}
-	start := end.AddDate(0, 0, -(opts.lookbackDays - 1)).Format(time.DateOnly)
 
 	ctx := context.Background()
-	runDir, err := fetchRun(ctx, fetchOptions{
-		from:      start,
-		to:        opts.to,
-		out:       opts.out,
-		tokenFile: opts.tokenFile,
-		force:     opts.force,
-	})
+	runDir, err := fetchRun(ctx, opts)
 	if err != nil {
 		return err
 	}
@@ -78,4 +39,37 @@ func runSync(args []string) error {
 	}
 	printImportCounts(runDir, counts)
 	return nil
+}
+
+func parseSyncArgs(args []string) (fetchOptions, error) {
+	fs := flag.NewFlagSet("sync", flag.ContinueOnError)
+	opts := fetchOptions{
+		to:        time.Now().Format(time.DateOnly),
+		tokenFile: defaultTokenFile,
+	}
+	lookbackDays := 7
+
+	fs.IntVar(&lookbackDays, "lookback-days", lookbackDays,
+		"number of days to look back from --to (inclusive window start)")
+	fs.StringVar(&opts.to, "to", opts.to, "end date (YYYY-MM-DD)")
+	fs.StringVar(&opts.out, "out", "", "output directory for fetched run data, required")
+	fs.StringVar(&opts.tokenFile, "token-file", opts.tokenFile, "path to OAuth token JSON")
+	fs.BoolVar(&opts.force, "force", false, "overwrite an existing run directory")
+
+	if err := parseResourceFlags(fs, &opts, args); err != nil {
+		return opts, err
+	}
+	if opts.out == "" {
+		fs.Usage()
+		return opts, errors.New("missing required flags")
+	}
+	if lookbackDays < 1 {
+		return opts, errors.New("--lookback-days must be >= 1")
+	}
+	end, err := time.Parse(time.DateOnly, opts.to)
+	if err != nil {
+		return opts, fmt.Errorf("parse --to: %w", err)
+	}
+	opts.from = end.AddDate(0, 0, -(lookbackDays - 1)).Format(time.DateOnly)
+	return opts, nil
 }

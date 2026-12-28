@@ -15,12 +15,12 @@ Track my personal Oura Ring health data: pull it from the [Oura API v2](https://
 ## Plan / Roadmap
 
 - **Phase 1 — Ingest.** Oura client (pagination, retries), Postgres schema, `backfill` (historical) and `sync` (incremental) commands with id-based upsert.
-- **Phase 2 — Observe.** SQL views and a Grafana dashboard (sleep score trend, steps vs target, readiness, sleep stages, resting HR, workouts).
-- **Phase 3 — Later.** Webhooks for near-real-time updates; remaining endpoints (SpO2, stress, resilience, VO2 max, cardiovascular age, tags, sessions, rest mode).
+- **Phase 2 — Observe.** SQL views and a Grafana dashboard (sleep score trend, steps vs target, readiness, sleep stages, resting HR).
+- **Phase 3 — Later.** Webhooks for near-real-time updates.
 
 ## What data
 
-Core resources from `/v2/usercollection/`:
+Resources currently supported by the CLI from `/v2/usercollection/`. `--all` selects all of them.
 
 | Endpoint | What it is |
 |---|---|
@@ -28,8 +28,6 @@ Core resources from `/v2/usercollection/`:
 | `daily_activity` | steps, calories, activity times, targets |
 | `daily_readiness` | readiness score + contributors |
 | `sleep` | per-period detail (stages, HRV, HR, breath) |
-| `workout` | exercise sessions |
-| `heartrate` | continuous heart-rate samples |
 
 ## Authentication
 
@@ -38,15 +36,15 @@ Personal Access Tokens are being phased out. Register an application at
 <https://cloud.ouraring.com/oauth/applications> and put the credentials in `.env`:
 
 ```bash
-cp .env.example .env   # then fill in CLIENT_ID and CLIENT_SECRET
+cp .env.example .env   # then fill in CLIENT_ID, CLIENT_SECRET, and REDIRECT_URI
 ```
 
-Scopes used: `daily`, `heartrate`, `workout` (plus `personal` to identify the account).
+Scopes used by the current CLI: `daily` (plus `personal` to identify the account).
 
 ## Setup
 
 ```bash
-cp .env.example .env        # fill in CLIENT_ID and CLIENT_SECRET
+cp .env.example .env        # fill in CLIENT_ID, CLIENT_SECRET, and REDIRECT_URI
 ./scripts/oauth-login.sh    # one-time OAuth2 login, writes .oura-tokens.json
 go run ./cmd/oura-health    # print the last 7 days
 ```
@@ -69,10 +67,15 @@ just pgcli   # optional host pgcli
 
 ## Fetch, import, and sync
 
+`fetch`, `backfill`, and `sync` require either one supported resource as a
+positional argument or `--all` for all supported resources. Unsupported or
+conflicting selections are rejected before any Oura request. `--to` is
+optional and defaults to today.
+
 Fetch a date range as raw JSON pages (no database writes):
 
 ```bash
-go run ./cmd/oura-health fetch --from 2026-12-01 --out ./data --token-file ./.oura-tokens.json
+go run ./cmd/oura-health fetch sleep --from 2026-12-01 --out ./data --token-file ./.oura-tokens.json
 ```
 
 This writes a timestamped run directory under `./data/` with one file per page
@@ -87,12 +90,14 @@ go run ./cmd/oura-health import --run ./data/<run-dir>
 Fetch and import in one step:
 
 ```bash
-go run ./cmd/oura-health sync --lookback-days 7 --out ./data --token-file ./.oura-tokens.json
-go run ./cmd/oura-health backfill --from 2024-01-01 --out ./data --token-file ./.oura-tokens.json
+go run ./cmd/oura-health sync sleep --lookback-days 14 --out ./data --token-file ./.oura-tokens.json
+go run ./cmd/oura-health backfill --all --from 2024-01-01 --out ./data --token-file ./.oura-tokens.json
 ```
 
 `sync` and `backfill` write a local run directory, then upsert the data into
-Postgres. Re-running the same data is safe.
+Postgres. Re-running the same data is safe. For scheduled sync, prefer an
+explicit resource: `--all` will automatically include new resources as support
+is added.
 
 ## Development
 
