@@ -15,8 +15,8 @@ Track my personal Oura Ring health data: pull it from the [Oura API v2](https://
 ## Plan / Roadmap
 
 - **Phase 1 — Ingest.** Oura client (pagination, retries), Postgres schema, `backfill` (historical) and `sync` (incremental) commands with id-based upsert.
-- **Phase 2 — Observe.** SQL views and a Grafana dashboard (sleep score trend, steps vs target, readiness, sleep stages, resting HR, workouts).
-- **Phase 3 — Later.** Webhooks for near-real-time updates; remaining endpoints (SpO2, stress, resilience, VO2 max, cardiovascular age, tags, sessions, rest mode).
+- **Phase 2 — Observe.** SQL views and a Grafana dashboard (sleep score trend, steps vs target, readiness, sleep stages, resting HR).
+- **Phase 3 — Later.** Webhooks for near-real-time updates.
 
 ## What data
 
@@ -36,15 +36,15 @@ Personal Access Tokens are being phased out. Register an application at
 <https://cloud.ouraring.com/oauth/applications> and put the credentials in `.env`:
 
 ```bash
-cp .env.example .env   # then fill in CLIENT_ID and CLIENT_SECRET
+cp .env.example .env   # then fill in CLIENT_ID, CLIENT_SECRET, and REDIRECT_URI
 ```
 
-Scopes used: `daily`, `heartrate`, `workout` (plus `personal` to identify the account).
+Scopes used by the current CLI: `daily` (plus `personal` to identify the account).
 
 ## Setup
 
 ```bash
-cp .env.example .env        # fill in CLIENT_ID and CLIENT_SECRET
+cp .env.example .env        # fill in CLIENT_ID, CLIENT_SECRET, and REDIRECT_URI
 ./scripts/oauth-login.sh    # one-time OAuth2 login, writes .oura-tokens.json
 go run ./cmd/oura-health    # print the last 7 days
 ```

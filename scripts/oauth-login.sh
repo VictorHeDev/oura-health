@@ -10,7 +10,7 @@ set -a; source .env; set +a
 : "${CLIENT_SECRET:?CLIENT_SECRET not set in .env}"
 : "${REDIRECT_URI:?REDIRECT_URI not set in .env}"
 
-SCOPE="${SCOPE:-daily personal heartrate workout}"
+SCOPE="${SCOPE:-daily personal}"
 USER_AGENT="${USER_AGENT:-oura-health/0.1}"
 
 uri() { jq -sRr @uri <<< "$1"; }
