@@ -64,9 +64,9 @@ CREATE TEMP TABLE sleep_periods (
 		{"id":"test-period-2","day":"2024-01-01","total_sleep_duration":50}
 	]}`)
 	for range 2 {
-		count, err := ImportSleepPeriods(ctx, conn, runDir)
-		if err != nil || count != 2 {
-			t.Fatalf("ImportSleepPeriods() = %d, %v; want 2, nil", count, err)
+		counts, err := ImportRun(ctx, conn, runDir)
+		if err != nil || counts["sleep"] != 2 {
+			t.Fatalf("ImportRun() = %v, %v; want sleep count 2", counts, err)
 		}
 	}
 	var count int
