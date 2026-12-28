@@ -8,7 +8,7 @@ import (
 )
 
 var allResources = []string{
-	"daily_sleep", "daily_activity", "daily_readiness", "sleep",
+	"workout", "daily_sleep", "daily_activity", "daily_readiness", "sleep",
 }
 
 func TestSelectResources(t *testing.T) {
