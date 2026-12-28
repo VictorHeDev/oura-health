@@ -146,15 +146,19 @@ func ImportSleepPeriods(ctx context.Context, conn *pgx.Conn, runDir string) (int
 			if row.Day == "" {
 				return 0, fmt.Errorf("decode %s item %d: missing day", path, j)
 			}
+			storedRaw, err := stripSleepPeriodFields(raw)
+			if err != nil {
+				return 0, fmt.Errorf("sanitize %s item %d: %w", path, j, err)
+			}
 
-			_, err := conn.Exec(ctx, `
+			_, err = conn.Exec(ctx, `
 INSERT INTO sleep_periods (id, day, raw)
 VALUES ($1, $2, $3)
 ON CONFLICT (id) DO UPDATE
   SET day = EXCLUDED.day,
       raw = EXCLUDED.raw
 WHERE sleep_periods.raw IS DISTINCT FROM EXCLUDED.raw
-`, row.ID, row.Day, []byte(raw))
+`, row.ID, row.Day, storedRaw)
 			if err != nil {
 				return 0, fmt.Errorf("upsert %s item %d: %w", path, j, err)
 			}
@@ -162,6 +166,16 @@ WHERE sleep_periods.raw IS DISTINCT FROM EXCLUDED.raw
 		}
 	}
 	return count, nil
+}
+
+func stripSleepPeriodFields(raw json.RawMessage) ([]byte, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, err
+	}
+	delete(fields, "ring_id")
+	delete(fields, "low_battery_alert")
+	return json.Marshal(fields)
 }
 
 type dailyActivityRow struct {

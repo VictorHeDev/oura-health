@@ -2,6 +2,7 @@ package importer
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +12,38 @@ import (
 	"github.com/VictorHeDev/oura-health/internal/db"
 	"github.com/jackc/pgx/v5"
 )
+
+func TestStripSleepPeriodFields(t *testing.T) {
+	tests := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{
+			name: "removes target fields and preserves unknown values and precision",
+			raw: `{"ring_id":"private","low_battery_alert":true,` +
+				`"duration":12345678901234567890.123456789,"extra":{"value":null}}`,
+			want: `{"duration":12345678901234567890.123456789,"extra":{"value":null}}`,
+		},
+		{
+			name: "preserves null and absent distinction",
+			raw:  `{"ring_id":null,"extra":null}`,
+			want: `{"extra":null}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := stripSleepPeriodFields(json.RawMessage(tt.raw))
+			if err != nil {
+				t.Fatalf("stripSleepPeriodFields() error = %v", err)
+			}
+			if string(got) != tt.want {
+				t.Fatalf("stripSleepPeriodFields() = %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
 
 func TestImportSleepPeriodsValidation(t *testing.T) {
 	tests := []struct {
@@ -59,10 +92,11 @@ CREATE TEMP TABLE sleep_periods (
 
 	runDir := t.TempDir()
 	path := filepath.Join(runDir, "sleep", "000.json")
-	writeJSON(t, path, `{"data":[
-		{"id":"test-period-1","day":"2024-01-01","total_sleep_duration":100},
+	originalPage := `{"data":[
+		{"id":"test-period-1","day":"2024-01-01","total_sleep_duration":100,"ring_id":"fixture-device"},
 		{"id":"test-period-2","day":"2024-01-01","total_sleep_duration":50}
-	]}`)
+	]}`
+	writeJSON(t, path, originalPage)
 	for range 2 {
 		counts, err := ImportRun(ctx, conn, runDir)
 		if err != nil || counts["sleep"] != 2 {
@@ -73,20 +107,30 @@ CREATE TEMP TABLE sleep_periods (
 	if err := conn.QueryRow(ctx, "SELECT count(*) FROM sleep_periods").Scan(&count); err != nil || count != 2 {
 		t.Fatalf("sleep period count = %d, error = %v; want 2, nil", count, err)
 	}
+	savedPage, err := os.ReadFile(path)
+	if err != nil || string(savedPage) != originalPage {
+		t.Fatalf("saved page changed after import: error = %v", err)
+	}
 
 	writeJSON(t, path, `{"data":[
-		{"id":"test-period-1","day":"2024-01-02","total_sleep_duration":120,"extra":"preserved"}
+		{"id":"test-period-1","day":"2024-01-02","total_sleep_duration":120,
+		 "extra":"preserved","ring_id":"fixture-device","low_battery_alert":false}
 	]}`)
 	if _, err := ImportSleepPeriods(ctx, conn, runDir); err != nil {
 		t.Fatalf("ImportSleepPeriods() update: %v", err)
 	}
 	var day, extra string
 	var duration int
+	var hasExcludedField bool
 	err = conn.QueryRow(ctx, `
-SELECT day::text, (raw->>'total_sleep_duration')::int, raw->>'extra'
-FROM sleep_periods WHERE id = $1`, "test-period-1").Scan(&day, &duration, &extra)
+SELECT day::text, (raw->>'total_sleep_duration')::int, raw->>'extra',
+       raw ? 'ring_id' OR raw ? 'low_battery_alert'
+FROM sleep_periods WHERE id = $1`, "test-period-1").Scan(&day, &duration, &extra, &hasExcludedField)
 	if err != nil || day != "2024-01-02" || duration != 120 || extra != "preserved" {
 		t.Fatalf("updated period = %q, %d, %q; error = %v", day, duration, extra, err)
+	}
+	if hasExcludedField {
+		t.Fatal("stored sleep period contains an excluded field")
 	}
 }
 
