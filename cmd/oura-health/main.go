@@ -21,28 +21,10 @@ const (
 
 func main() {
 	if len(os.Args) > 1 {
-		switch os.Args[1] {
-		case "fetch":
-			if err := runFetch(os.Args[2:]); err != nil {
-				log.Fatal(err)
-			}
-			return
-		case "import":
-			if err := runImport(os.Args[2:]); err != nil {
-				log.Fatal(err)
-			}
-			return
-		case "backfill":
-			if err := runBackfill(os.Args[2:]); err != nil {
-				log.Fatal(err)
-			}
-			return
-		case "sync":
-			if err := runSync(os.Args[2:]); err != nil {
-				log.Fatal(err)
-			}
-			return
+		if err := runCommand(os.Args[1], os.Args[2:]); err != nil {
+			log.Fatal(err)
 		}
+		return
 	}
 
 	config.LoadEnv()
@@ -85,6 +67,21 @@ func main() {
 	}
 
 	printStats(startDate, endDate, sleep, activity, readiness)
+}
+
+func runCommand(command string, args []string) error {
+	switch command {
+	case "fetch":
+		return runFetch(args)
+	case "import":
+		return runImport(args)
+	case "backfill":
+		return runBackfill(args)
+	case "sync":
+		return runSync(args)
+	default:
+		return fmt.Errorf("unknown command %q", command)
+	}
 }
 
 func printStats(
