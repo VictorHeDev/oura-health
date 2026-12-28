@@ -16,17 +16,14 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: Check formatting
-        run: |
-          test -z "$(gofmt -l .)" || {
-            echo "Unformatted files:"
-            gofmt -l .
-            exit 1
-          }
-      - run: go vet ./...
-      - run: go build ./...
-      - run: go test -race ./...
-      - name: Lint
-        uses: golangci/golangci-lint-action@v9
+      - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
         with:
-          version: v2.16.0
+          just-version: 1.59.0
+      - name: Install ShellCheck
+        run: |
+          curl -fsSLo "$RUNNER_TEMP/shellcheck.tar.xz" https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.xz
+          mkdir -p "$RUNNER_TEMP/shellcheck"
+          tar -xJf "$RUNNER_TEMP/shellcheck.tar.xz" --strip-components=1 -C "$RUNNER_TEMP/shellcheck"
+          echo "$RUNNER_TEMP/shellcheck" >> "$GITHUB_PATH"
+      - run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
+      - run: just check

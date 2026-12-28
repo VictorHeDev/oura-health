@@ -5,7 +5,10 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-set -a; source .env; set +a
+set -a
+# shellcheck source=/dev/null
+source .env
+set +a
 : "${CLIENT_ID:?CLIENT_ID not set in .env}"
 : "${CLIENT_SECRET:?CLIENT_SECRET not set in .env}"
 : "${REDIRECT_URI:?REDIRECT_URI not set in .env}"
