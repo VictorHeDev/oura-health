@@ -101,8 +101,8 @@ is added.
 
 ## Development
 
-Tool versions match CI. Installing them the same way on every machine keeps the
-local run and the CI run identical:
+The Go and golangci-lint versions match CI. `just check` is the shared local and
+CI verification command; it also requires ShellCheck on your `PATH`.
 
 ```bash
 go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
@@ -122,7 +122,7 @@ Recipes:
 
 ```bash
 just              # list recipes
-just check        # format gate, vet, lint, race-enabled tests
+just check        # format gate, vet, build, Go lint, ShellCheck, race tests
 just fmt          # rewrite formatting
 just test -run TestGet -v
 ```

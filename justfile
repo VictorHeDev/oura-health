@@ -2,11 +2,13 @@
 fmt:
     gofmt -w .
 
-# Verify: format, vet, lint, tests. The pre-push command.
+# Verify the same checks locally and in CI.
 check:
     @test -z "$(gofmt -l .)" || { gofmt -l .; echo "unformatted files above, run 'just fmt'"; exit 1; }
     go vet ./...
+    go build ./...
     golangci-lint run
+    shellcheck scripts/oauth-login.sh
     go test -race -count=1 ./...
 
 # Run tests with the race detector, e.g. just test -run TestGet
