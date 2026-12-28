@@ -119,11 +119,11 @@ SELECT count(*) FROM workouts WHERE day BETWEEN $1 AND $2
 		t.Fatalf("filtered workout count = %d, error = %v; want 1, nil", filtered, err)
 	}
 
-	var label string
+	var hasLabel bool
 	err = conn.QueryRow(ctx, `
-SELECT raw->>'label' FROM workouts WHERE id = $1
-`, "test-workout-1").Scan(&label)
-	if err == nil {
-		t.Fatalf("stored free-text label %q", label)
+SELECT raw ? 'label' FROM workouts WHERE id = $1
+`, "test-workout-1").Scan(&hasLabel)
+	if err != nil || hasLabel {
+		t.Fatalf("stored workout label present = %t, error = %v", hasLabel, err)
 	}
 }
