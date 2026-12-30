@@ -10,6 +10,7 @@ import (
 
 var supportedResources = [...]string{
 	"daily_sleep",
+	"daily_spo2",
 	"daily_activity",
 	"daily_readiness",
 	"sleep",

@@ -25,6 +25,7 @@ Resources currently supported by the CLI from `/v2/usercollection/`. `--all` sel
 | Endpoint | What it is |
 |---|---|
 | `daily_sleep` | nightly sleep score + contributors |
+| `daily_spo2` | overnight oxygen saturation and breathing disturbance index |
 | `daily_activity` | steps, calories, activity times, targets |
 | `daily_readiness` | readiness score + contributors |
 | `sleep` | per-period detail (stages, HRV, HR, breath) |

@@ -7,9 +7,7 @@ import (
 	"testing"
 )
 
-var allResources = []string{
-	"daily_sleep", "daily_activity", "daily_readiness", "sleep",
-}
+var allResources = supportedResources[:]
 
 func TestSelectResources(t *testing.T) {
 	tests := []struct {
@@ -20,6 +18,7 @@ func TestSelectResources(t *testing.T) {
 		wantErr  bool
 	}{
 		{name: "one resource", resource: "sleep", want: []string{"sleep"}},
+		{name: "daily spo2", resource: "daily_spo2", want: []string{"daily_spo2"}},
 		{name: "all", all: true, want: allResources},
 		{name: "missing", wantErr: true},
 		{name: "unknown", resource: "unknown", wantErr: true},
@@ -52,7 +51,7 @@ func TestParseResourceArgs(t *testing.T) {
 		{name: "missing", args: []string{"--from", "2026-11-28"}, wantErr: "provide a resource or --all"},
 		{name: "conflict", args: []string{"sleep", "--all"}, wantErr: "cannot choose 1 resource and --all"},
 		{name: "two resources", args: []string{"sleep", "daily_readiness"}, wantErr: "provide at most one resource"},
-		{name: "unknown resource", args: []string{"heartrate"}, wantErr: `unsupported resource "heartrate"`},
+		{name: "unknown resource", args: []string{"unknown"}, wantErr: `unsupported resource "unknown"`},
 		{name: "unknown flag takes precedence", args: []string{"--unknown"}, wantErr: "flag provided but not defined"},
 		{
 			name: "unknown flag with values", args: []string{"--unknown", "value", "sleep"},
