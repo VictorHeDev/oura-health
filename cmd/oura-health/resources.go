@@ -15,6 +15,7 @@ var supportedResources = [...]string{
 	"daily_activity",
 	"daily_stress",
 	"daily_readiness",
+	"heartrate",
 	"sleep",
 }
 
