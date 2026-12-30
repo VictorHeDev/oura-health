@@ -30,6 +30,7 @@ func ImportRun(ctx context.Context, conn *pgx.Conn, runDir string) (map[string]i
 		{name: "daily_readiness", fn: ImportDailyReadiness},
 		{name: "heartrate", fn: ImportHeartRate},
 		{name: "sleep", fn: ImportSleepPeriods},
+		{name: "vO2_max", fn: ImportVO2Max},
 	}
 
 	for _, imp := range importers {

@@ -32,6 +32,7 @@ Resources currently supported by the CLI from `/v2/usercollection/`. `--all` sel
 | `daily_readiness` | readiness score + contributors |
 | `heartrate` | timestamped heart-rate samples and their sources |
 | `sleep` | per-period detail (stages, HRV, HR, breath) |
+| `vO2_max` | VO₂ max readings when available |
 
 ## Authentication
 
