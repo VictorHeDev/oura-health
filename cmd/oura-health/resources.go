@@ -13,6 +13,7 @@ var supportedResources = [...]string{
 	"daily_sleep",
 	"daily_spo2",
 	"daily_activity",
+	"daily_stress",
 	"daily_readiness",
 	"sleep",
 }
