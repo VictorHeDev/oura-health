@@ -17,6 +17,7 @@ var supportedResources = [...]string{
 	"daily_readiness",
 	"heartrate",
 	"sleep",
+	"vO2_max",
 }
 
 func selectResources(resource string, all bool) ([]string, error) {
