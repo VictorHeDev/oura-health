@@ -9,6 +9,7 @@ import (
 )
 
 var supportedResources = [...]string{
+	"workout",
 	"daily_sleep",
 	"daily_activity",
 	"daily_readiness",
