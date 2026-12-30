@@ -22,6 +22,7 @@ func ImportRun(ctx context.Context, conn *pgx.Conn, runDir string) (map[string]i
 		name string
 		fn   func(context.Context, *pgx.Conn, string) (int, error)
 	}{
+		{name: "workout", fn: ImportWorkouts},
 		{name: "daily_sleep", fn: ImportDailySleep},
 		{name: "daily_spo2", fn: ImportDailySpO2},
 		{name: "daily_activity", fn: ImportDailyActivity},

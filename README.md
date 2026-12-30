@@ -24,6 +24,7 @@ Resources currently supported by the CLI from `/v2/usercollection/`. `--all` sel
 
 | Endpoint | What it is |
 |---|---|
+| `workout` | workout type, timing, intensity, source, calories, and distance |
 | `daily_sleep` | nightly sleep score + contributors |
 | `daily_spo2` | overnight oxygen saturation and breathing disturbance index |
 | `daily_activity` | steps, calories, activity times, targets |
