@@ -18,6 +18,7 @@ func TestSelectResources(t *testing.T) {
 		wantErr  bool
 	}{
 		{name: "one resource", resource: "sleep", want: []string{"sleep"}},
+		{name: "daily spo2", resource: "daily_spo2", want: []string{"daily_spo2"}},
 		{name: "all", all: true, want: allResources},
 		{name: "missing", wantErr: true},
 		{name: "unknown", resource: "unknown", wantErr: true},
