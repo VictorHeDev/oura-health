@@ -28,6 +28,7 @@ func ImportRun(ctx context.Context, conn *pgx.Conn, runDir string) (map[string]i
 		{name: "daily_activity", fn: ImportDailyActivity},
 		{name: "daily_stress", fn: ImportDailyStress},
 		{name: "daily_readiness", fn: ImportDailyReadiness},
+		{name: "heartrate", fn: ImportHeartRate},
 		{name: "sleep", fn: ImportSleepPeriods},
 	}
 

@@ -89,9 +89,17 @@ func getAll[T any](ctx context.Context, c *OuraClient, path, startDate, endDate 
 // to fn. The bytes are the original API response, so callers can store them
 // without losing fields or null-vs-absent information.
 func (c *OuraClient) WalkPages(ctx context.Context, path, startDate, endDate string, fn func([]byte) error) error {
+	params := dateRange(startDate, endDate)
+	if path == "heartrate" {
+		var err error
+		params, err = heartRateDateRange(startDate, endDate)
+		if err != nil {
+			return fmt.Errorf("invalid heartrate date range: %w", err)
+		}
+	}
+
 	nextToken := ""
 	for {
-		params := dateRange(startDate, endDate)
 		if nextToken != "" {
 			params.Set("next_token", nextToken)
 		}
@@ -195,4 +203,22 @@ func dateRange(startDate, endDate string) url.Values {
 		"start_date": {startDate},
 		"end_date":   {endDate},
 	}
+}
+
+func heartRateDateRange(startDate, endDate string) (url.Values, error) {
+	start, err := time.Parse(time.DateOnly, startDate)
+	if err != nil {
+		return nil, fmt.Errorf("parse start date: %w", err)
+	}
+	end, err := time.Parse(time.DateOnly, endDate)
+	if err != nil {
+		return nil, fmt.Errorf("parse end date: %w", err)
+	}
+	if end.Before(start) {
+		return nil, fmt.Errorf("end date is before start date")
+	}
+	return url.Values{
+		"start_datetime": {start.UTC().Format(time.RFC3339)},
+		"end_datetime":   {end.AddDate(0, 0, 1).UTC().Format(time.RFC3339)},
+	}, nil
 }

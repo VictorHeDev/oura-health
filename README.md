@@ -30,6 +30,7 @@ Resources currently supported by the CLI from `/v2/usercollection/`. `--all` sel
 | `daily_activity` | steps, calories, activity times, targets |
 | `daily_stress` | Oura's daily stress and recovery summaries |
 | `daily_readiness` | readiness score + contributors |
+| `heartrate` | timestamped heart-rate samples and their sources |
 | `sleep` | per-period detail (stages, HRV, HR, breath) |
 
 ## Authentication
@@ -74,6 +75,9 @@ just pgcli   # optional host pgcli
 positional argument or `--all` for all supported resources. Unsupported or
 conflicting selections are rejected before any Oura request. `--to` is
 optional and defaults to today.
+
+For `heartrate`, `--from` starts at midnight UTC and `--to` includes that UTC
+day by requesting through midnight of the next day.
 
 Fetch a date range as raw JSON pages (no database writes):
 
