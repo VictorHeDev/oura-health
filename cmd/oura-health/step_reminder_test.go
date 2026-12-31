@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+const fixtureActivityFingerprint = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
 func TestStepReminderRequiresPositiveGoal(t *testing.T) {
 	for _, goal := range []string{"0", "-1"} {
 		_, err := parseStepReminderArgs([]string{"--enable", "--goal", goal, "--state-dir", t.TempDir()})
@@ -19,6 +21,7 @@ func TestStepReminderRequiresPositiveGoal(t *testing.T) {
 }
 
 func TestStepReminderEligibility(t *testing.T) {
+	t.Setenv("VERIFIED_ACTIVITY_SHA256", fixtureActivityFingerprint)
 	for _, tc := range []struct {
 		name       string
 		now        string
@@ -53,13 +56,14 @@ func TestStepReminderEligibility(t *testing.T) {
 			}
 			var output bytes.Buffer
 			lookedUp := false
-			err = remindSteps(opts, func() time.Time { return now }, &output, func(day string, goal int64) (bool, error) {
+			lookup := func(day string, goal int64, snapshot string) (bool, error) {
 				lookedUp = true
-				if day != "2026-07-01" || goal != 6000 {
-					t.Errorf("lookup got day %q, goal %d", day, goal)
+				if day != "2026-07-01" || goal != 6000 || snapshot != fixtureActivityFingerprint {
+					t.Error("lookup did not get the expected local day, goal, and snapshot")
 				}
 				return false, nil
-			})
+			}
+			err = remindSteps(opts, func() time.Time { return now }, &output, lookup)
 			if err != nil || lookedUp != tc.wantLookup || output.Len() != 0 {
 				t.Fatalf("got lookup %t, output %q, error %v", lookedUp, output.String(), err)
 			}
@@ -74,6 +78,7 @@ func TestStepReminderRejectsPriorLocalDay(t *testing.T) {
 	now := time.Date(2026, 7, 2, 0, 30, 0, 0, time.UTC)
 	opts := stepReminderOptions{
 		enabled: true, zone: time.UTC, start: 0, end: 60, verifiedAt: now.Add(-time.Hour),
+		snapshot: fixtureActivityFingerprint,
 	}
 	if day := opts.eligibleDay(now); day != "" {
 		t.Fatalf("prior local day should be skipped, got %q", day)
@@ -84,7 +89,8 @@ func TestStepReminderClaimsOncePerDay(t *testing.T) {
 	now := time.Date(2026, 7, 1, 18, 30, 0, 0, time.UTC)
 	opts := stepReminderOptions{
 		enabled: true, goal: 6000, zone: time.UTC, start: 18 * 60, end: 21 * 60,
-		verifiedAt: now.Add(-time.Hour), stateDir: t.TempDir(),
+		verifiedAt: now.Add(-time.Hour), stateDir: filepath.Join(t.TempDir(), "state"),
+		snapshot: fixtureActivityFingerprint,
 	}
 	type result struct {
 		output string
@@ -94,7 +100,7 @@ func TestStepReminderClaimsOncePerDay(t *testing.T) {
 	for range cap(results) {
 		go func() {
 			var output bytes.Buffer
-			err := remindSteps(opts, func() time.Time { return now }, &output, func(string, int64) (bool, error) {
+			err := remindSteps(opts, func() time.Time { return now }, &output, func(string, int64, string) (bool, error) {
 				return true, nil
 			})
 			results <- result{output.String(), err}
@@ -114,5 +120,74 @@ func TestStepReminderClaimsOncePerDay(t *testing.T) {
 	marker, err := os.ReadFile(filepath.Join(opts.stateDir, "2026-07-01"))
 	if err != nil || len(marker) != 0 {
 		t.Fatalf("expected an empty marker, got %d bytes, error %v", len(marker), err)
+	}
+}
+
+func TestStepReminderReleasesUnusedClaim(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		expires time.Time
+	}{
+		{"quiet hours start", time.Date(2026, 7, 1, 21, 0, 0, 0, time.UTC)},
+		{"attestation ages out", time.Date(2026, 7, 1, 20, 30, 0, 1, time.UTC)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Date(2026, 7, 1, 18, 30, 0, 0, time.UTC)
+			opts := stepReminderOptions{
+				enabled: true, goal: 6000, zone: time.UTC, start: 18 * 60, end: 21 * 60,
+				verifiedAt: now, stateDir: filepath.Join(t.TempDir(), "state"), snapshot: fixtureActivityFingerprint,
+			}
+			marker := filepath.Join(opts.stateDir, "2026-07-01")
+			clock := func() time.Time {
+				if _, err := os.Stat(marker); err == nil {
+					return tc.expires
+				}
+				return now
+			}
+			var output bytes.Buffer
+			err := remindSteps(opts, clock, &output, func(string, int64, string) (bool, error) { return true, nil })
+			if err != nil || output.Len() != 0 {
+				t.Fatalf("expected expiry before stdout, got output %q, error %v", output.String(), err)
+			}
+			if _, err := os.Stat(marker); !os.IsNotExist(err) {
+				t.Fatalf("expired run should release its claim, stat error: %v", err)
+			}
+		})
+	}
+}
+
+func TestStepReminderRejectsNonPrivateStateDirectory(t *testing.T) {
+	for _, mode := range []os.FileMode{0750, 0702} {
+		stateDir := t.TempDir()
+		if err := os.Chmod(stateDir, mode); err != nil {
+			t.Fatal(err)
+		}
+		now := time.Date(2026, 7, 1, 18, 30, 0, 0, time.UTC)
+		opts := stepReminderOptions{
+			enabled: true, goal: 6000, zone: time.UTC, start: 18 * 60, end: 21 * 60,
+			verifiedAt: now, stateDir: stateDir, snapshot: fixtureActivityFingerprint,
+		}
+		var output bytes.Buffer
+		err := remindSteps(opts, func() time.Time { return now }, &output, func(string, int64, string) (bool, error) {
+			return true, nil
+		})
+		if err == nil || !strings.Contains(err.Error(), "private") || output.Len() != 0 {
+			t.Fatalf("mode %o: expected private state error and no reminder, got %q, %v", mode, output.String(), err)
+		}
+		entries, err := os.ReadDir(stateDir)
+		if err != nil || len(entries) != 0 {
+			t.Fatalf("mode %o: expected no markers, got %d entries, error %v", mode, len(entries), err)
+		}
+	}
+}
+
+func TestStepReminderRequiresFingerprint(t *testing.T) {
+	t.Setenv("VERIFIED_ACTIVITY_SHA256", "")
+	now := time.Date(2026, 7, 1, 18, 30, 0, 0, time.UTC)
+	opts := stepReminderOptions{
+		enabled: true, zone: time.UTC, start: 18 * 60, end: 21 * 60, verifiedAt: now,
+	}
+	if day := opts.eligibleDay(now); day != "" {
+		t.Fatalf("missing fingerprint should be skipped, got %q", day)
 	}
 }

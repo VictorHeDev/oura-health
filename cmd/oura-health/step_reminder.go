@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
+	"strings"
+	"syscall"
 	"time"
 
 	"github.com/VictorHeDev/oura-health/internal/db"
@@ -25,6 +27,7 @@ type stepReminderOptions struct {
 	start      int
 	end        int
 	verifiedAt time.Time
+	snapshot   string
 	stateDir   string
 }
 
@@ -82,11 +85,18 @@ func parseStepReminderArgs(args []string) (stepReminderOptions, error) {
 			return opts, errors.New("--activity-verified-at must be an RFC3339 timestamp")
 		}
 	}
+	opts.snapshot = strings.ToLower(os.Getenv("VERIFIED_ACTIVITY_SHA256"))
+	if opts.snapshot != "" {
+		sum, err := hex.DecodeString(opts.snapshot)
+		if err != nil || len(sum) != 32 {
+			return opts, errors.New("VERIFIED_ACTIVITY_SHA256 must be a hex SHA-256 fingerprint")
+		}
+	}
 	return opts, nil
 }
 
 func (opts stepReminderOptions) eligibleDay(now time.Time) string {
-	if !opts.enabled || opts.verifiedAt.IsZero() {
+	if !opts.enabled || opts.verifiedAt.IsZero() || opts.snapshot == "" {
 		return ""
 	}
 	local := now.In(opts.zone)
@@ -103,21 +113,34 @@ func (opts stepReminderOptions) eligibleDay(now time.Time) string {
 }
 
 func remindSteps(
-	opts stepReminderOptions, now func() time.Time, out io.Writer, belowGoal func(string, int64) (bool, error),
+	opts stepReminderOptions, now func() time.Time, out io.Writer, belowGoal func(string, int64, string) (bool, error),
 ) error {
 	day := opts.eligibleDay(now())
 	if day == "" {
 		return nil
 	}
-	eligible, err := belowGoal(day, opts.goal)
+	eligible, err := belowGoal(day, opts.goal, opts.snapshot)
 	if err != nil || !eligible || opts.eligibleDay(now()) != day {
 		return err
 	}
 	if err := os.MkdirAll(opts.stateDir, 0700); err != nil {
 		return fmt.Errorf("create step reminder state directory: %w", err)
 	}
+	state, err := os.OpenRoot(opts.stateDir)
+	if err != nil {
+		return fmt.Errorf("open step reminder state directory: %w", err)
+	}
+	defer state.Close()
+	info, err := state.Stat(".")
+	if err != nil {
+		return fmt.Errorf("inspect step reminder state directory: %w", err)
+	}
+	owner, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || int(owner.Uid) != os.Geteuid() || info.Mode().Perm()&0077 != 0 {
+		return errors.New("step reminder state directory must be owned by the current user and private")
+	}
 	// Claim the day before writing; retries stay quiet even if stdout fails.
-	marker, err := os.OpenFile(filepath.Join(opts.stateDir, day), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	marker, err := state.OpenFile(day, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if errors.Is(err, os.ErrExist) {
 		return nil
 	}
@@ -127,13 +150,19 @@ func remindSteps(
 	if err := marker.Close(); err != nil {
 		return fmt.Errorf("close step reminder marker: %w", err)
 	}
+	if opts.eligibleDay(now()) != day {
+		if err := state.Remove(day); err != nil {
+			return fmt.Errorf("release unused step reminder marker: %w", err)
+		}
+		return nil
+	}
 	if _, err := fmt.Fprintln(out, stepReminderMessage); err != nil {
 		return errors.New("write step reminder")
 	}
 	return nil
 }
 
-func stepsBelowGoal(day string, goal int64) (bool, error) {
+func stepsBelowGoal(day string, goal int64, snapshot string) (bool, error) {
 	databaseURL := os.Getenv("DATABASE_URL")
 	if databaseURL == "" {
 		return false, errors.New("set DATABASE_URL for the step reminder")
@@ -148,10 +177,15 @@ func stepsBelowGoal(day string, goal int64) (bool, error) {
 
 	var below bool
 	err = conn.QueryRow(ctx, `
-SELECT coalesce(count(*) = 1 AND min(steps) >= 0 AND min(steps) < $2::bigint, false)
-FROM v_activity
-WHERE day = $1::text::date
-`, day, goal).Scan(&below)
+SELECT count(*) = 1 AND coalesce(bool_and(
+    activity.steps >= 0 AND activity.steps < $2::bigint
+    AND source.raw->'steps' = to_jsonb(activity.steps)
+    AND encode(sha256(convert_to(source.raw::text, 'UTF8')), 'hex') = $3
+), false)
+FROM v_activity AS activity
+JOIN daily_activity AS source USING (day)
+WHERE activity.day = $1::text::date
+`, day, goal, snapshot).Scan(&below)
 	if err != nil {
 		return false, errors.New("read daily activity summary for step reminder")
 	}
