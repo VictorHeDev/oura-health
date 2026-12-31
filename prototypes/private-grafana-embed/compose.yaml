@@ -1,0 +1,35 @@
+name: oura-vic-110-iframe
+
+services:
+  proxy:
+    image: nginx:1.30-alpine
+    depends_on:
+      - grafana
+    ports:
+      - "127.0.0.1:17410:80"
+    volumes:
+      - ./proxy.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./health-preview.html:/usr/share/nginx/html/health-preview.html:ro
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    environment:
+      GF_SERVER_ROOT_URL: http://vic110-grafana.localhost:17410/
+      GF_SECURITY_ADMIN_USER: prototype-admin
+      GF_SECURITY_ADMIN_PASSWORD: ${VIC110_ADMIN_PASSWORD:?Generate a disposable prototype password first}
+      GF_SECURITY_ALLOW_EMBEDDING: "true"
+      GF_AUTH_LOGIN_COOKIE_NAME: vic110_grafana_session
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_PUBLIC_DASHBOARDS_ENABLED: "false"
+      GF_SNAPSHOTS_ENABLED: "false"
+      GF_LIVE_MAX_CONNECTIONS: "0"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    tmpfs:
+      - /var/lib/grafana:uid=472,mode=0700
+    volumes:
+      - ./provisioning:/etc/grafana/provisioning:ro
+      - ./dashboards:/etc/grafana/prototype-dashboards:ro

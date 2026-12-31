@@ -1,0 +1,7 @@
+apiVersion: 1
+
+providers:
+  - name: VIC-110 synthetic dashboard
+    type: file
+    options:
+      path: /etc/grafana/prototype-dashboards

@@ -1,0 +1,25 @@
+{
+  "uid": "vic110-synthetic",
+  "title": "Synthetic sleep",
+  "schemaVersion": 41,
+  "timezone": "utc",
+  "time": { "from": "2025-01-01T00:00:00Z", "to": "2025-01-08T00:00:00Z" },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Synthetic sleep trend",
+      "type": "timeseries",
+      "gridPos": { "x": 0, "y": 0, "w": 24, "h": 10 },
+      "datasource": { "type": "testdata", "uid": "vic110-testdata" },
+      "fieldConfig": { "defaults": { "unit": "h", "min": 0 }, "overrides": [] },
+      "options": { "legend": { "showLegend": false } },
+      "targets": [
+        {
+          "refId": "A",
+          "scenarioId": "csv_metric_values",
+          "stringInput": "6.5,7,7.5,6,8,7.25,7.75"
+        }
+      ]
+    }
+  ]
+}
