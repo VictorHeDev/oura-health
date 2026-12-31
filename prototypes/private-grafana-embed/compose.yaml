@@ -14,7 +14,7 @@ services:
   grafana:
     image: grafana/grafana:13.4.1
     environment:
-      GF_SERVER_ROOT_URL: http://127.0.0.1:17410/
+      GF_SERVER_ROOT_URL: http://vic110-grafana.localhost:17410/
       GF_SECURITY_ADMIN_USER: prototype-admin
       GF_SECURITY_ADMIN_PASSWORD: ${VIC110_ADMIN_PASSWORD:?Generate a disposable prototype password first}
       GF_SECURITY_ALLOW_EMBEDDING: "true"

@@ -12,7 +12,7 @@ docker compose --env-file /dev/null -p oura-vic-110-iframe \
   -f prototypes/private-grafana-embed/compose.yaml up -d
 ```
 
-1. Open <http://127.0.0.1:17410/health-preview.html>. Use `127.0.0.1` exactly; the proxy rejects other hosts.
+1. Open <http://vic110-grafana.localhost:17410/health-preview.html>. Use this exact hostname and port. The dedicated [loopback hostname](https://www.rfc-editor.org/rfc/rfc6761.html#section-6.3) keeps the prototype separate from host-only Grafana cookies for `localhost` and `127.0.0.1`.
 2. Click **Sign in to Grafana**. Use `prototype-admin` and the generated `VIC110_ADMIN_PASSWORD` from your shell, then reload the preview. A Grafana account with the Viewer role also works.
 3. Open the preview in a private browser window to see the signed-out state.
 
@@ -26,9 +26,24 @@ docker compose --env-file /dev/null -p oura-vic-110-iframe \
 unset VIC110_ADMIN_PASSWORD
 ```
 
+### Check signed-out access
+
+While the prototype is running, run these requests without a cookie jar or authorization header:
+
+```sh
+base=http://vic110-grafana.localhost:17410
+curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' \
+  "$base/d-solo/vic110-synthetic/synthetic-sleep?panelId=1"
+curl -sS -o /dev/null -w '%{http_code}\n' \
+  -H 'Content-Type: application/json' -d '{}' "$base/api/ds/query"
+```
+
+The panel request returns `302` with a redirect to `/login`. The query returns `401`.
+
 ## Verified
 
 - With Grafana 13.4.1 and headless Chromium 145, a fresh browser context saw a login form in the frame and no chart. The embed URL redirected to `/login` (302), and the dashboard and query APIs returned 401.
+- In the same synthetic browser context, ordinary `grafana_session` cookies scoped to `127.0.0.1` and `localhost` traveled to their own hosts on a different port and were absent from the prototype's iframe requests. After login, those requests carried the prototype's own session cookie.
 - After a disposable Viewer logged in through the linked tab, reloading rendered the chart and its query returned all seven synthetic values. At 1280×800, 375×667, and 320×640, the chart fit the iframe and neither the page nor the iframe had horizontal overflow.
 - Grafana's effective settings confirmed anonymous access, public dashboards, and snapshots were disabled. The proxy returned `frame-ancestors 'self'`, a frame on another local origin failed to load, and an unexpected `Host` received 421.
 
