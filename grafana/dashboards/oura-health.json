@@ -166,7 +166,7 @@
         "spec": {
           "id": 2,
           "title": "Steps",
-          "description": "",
+          "description": "Shows daily totals for UTC dates touched by the selected range. Set Daily step goal to compare the bars with your goal. Blank or invalid input shows steps only. A gray dot marks a day with no step data.",
           "links": [],
           "data": {
             "kind": "QueryGroup",
@@ -187,7 +187,7 @@
                         "editorMode": "code",
                         "format": "time_series",
                         "rawQuery": true,
-                        "rawSql": "SELECT\n  day :: timestamp AS time,\n  steps\nFROM\n  v_activity\nWHERE\n  $__timeFilter(day)\nORDER BY\n  day",
+                        "rawSql": "WITH bounds AS (\n  SELECT $__timeFrom()::timestamptz AT TIME ZONE 'UTC' AS start_at,\n         $__timeTo()::timestamptz AT TIME ZONE 'UTC' AS end_at\n)\nSELECT\n  greatest(day::timestamp, start_at) AT TIME ZONE 'UTC' AS time,\n  steps\nFROM daily_activity\nCROSS JOIN bounds\nWHERE day BETWEEN start_at::date AND end_at::date\n  -- The importer stores zero even when the source steps field is missing.\n  AND raw->>'steps' IS NOT NULL AND steps IS NOT NULL\nORDER BY time",
                         "sql": {
                           "columns": [
                             {
@@ -208,6 +208,28 @@
                       }
                     },
                     "refId": "Steps",
+                    "hidden": false
+                  }
+                },
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "grafana-postgresql-datasource",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "oura-postgres"
+                      },
+                      "spec": {
+                        "dataset": "oura_health",
+                        "editorMode": "code",
+                        "format": "time_series",
+                        "rawQuery": true,
+                        "rawSql": "WITH input AS (\n  -- Percent encoding keeps dollar signs out of this dollar-quoted literal.\n  SELECT ltrim($$${step_goal:percentencode}$$, '0') AS value\n), goal AS (\n  SELECT CASE WHEN value ~ '^[1-9][0-9]{0,8}$' THEN value::int END AS steps\n  FROM input\n), bounds AS (\n  SELECT $__timeFrom()::timestamptz AT TIME ZONE 'UTC' AS start_at,\n         $__timeTo()::timestamptz AT TIME ZONE 'UTC' AS end_at\n)\nSELECT\n  greatest(days.midnight, start_at) AT TIME ZONE 'UTC' AS time,\n  goal.steps AS \"Step goal\",\n  CASE WHEN NOT EXISTS (\n    SELECT 1 FROM daily_activity\n    WHERE day = days.midnight::date\n      AND raw->>'steps' IS NOT NULL AND steps IS NOT NULL\n  ) THEN 0 END AS \"No step data\"\nFROM goal\nCROSS JOIN bounds\nCROSS JOIN generate_series(\n  date_trunc('day', start_at),\n  date_trunc('day', end_at),\n  interval '1 day'\n) AS days(midnight)\nWHERE goal.steps IS NOT NULL\nORDER BY time"
+                      }
+                    },
+                    "refId": "Step goal",
                     "hidden": false
                   }
                 }
@@ -287,7 +309,76 @@
                     }
                   }
                 },
-                "overrides": []
+                "overrides": [
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "Step goal"
+                    },
+                    "properties": [
+                      {
+                        "id": "color",
+                        "value": {
+                          "mode": "fixed",
+                          "fixedColor": "orange"
+                        }
+                      },
+                      {
+                        "id": "custom.drawStyle",
+                        "value": "line"
+                      },
+                      {
+                        "id": "custom.fillOpacity",
+                        "value": 0
+                      },
+                      {
+                        "id": "custom.gradientMode",
+                        "value": "none"
+                      },
+                      {
+                        "id": "custom.lineWidth",
+                        "value": 2
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": {
+                      "id": "byName",
+                      "options": "No step data"
+                    },
+                    "properties": [
+                      {
+                        "id": "color",
+                        "value": {
+                          "mode": "fixed",
+                          "fixedColor": "gray"
+                        }
+                      },
+                      {
+                        "id": "custom.drawStyle",
+                        "value": "points"
+                      },
+                      {
+                        "id": "custom.gradientMode",
+                        "value": "none"
+                      },
+                      {
+                        "id": "mappings",
+                        "value": [
+                          {
+                            "type": "value",
+                            "options": {
+                              "0": {
+                                "text": "Missing",
+                                "index": 0
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
               }
             }
           }
@@ -629,7 +720,23 @@
       "fiscalYearStartMonth": 0
     },
     "title": "Oura Health",
-    "variables": [],
+    "variables": [
+      {
+        "kind": "TextVariable",
+        "spec": {
+          "name": "step_goal",
+          "label": "Daily step goal",
+          "description": "Enter a whole number from 1 to 999999999 without separators. Leave blank to show steps only.",
+          "query": "",
+          "current": {
+            "text": "",
+            "value": ""
+          },
+          "hide": "dontHide",
+          "skipUrlSync": false
+        }
+      }
+    ],
     "preferences": {
       "layout": {
         "kind": "AutoGridLayout",
