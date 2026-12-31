@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -20,25 +21,30 @@ var supportedResources = [...]string{
 	"vO2_max",
 }
 
-func selectResources(resource string, all bool) ([]string, error) {
-	if all && resource != "" {
-		return nil, errors.New("cannot choose 1 resource and --all")
+func selectResources(resources []string, all bool) ([]string, error) {
+	if all && len(resources) > 0 {
+		return nil, errors.New("cannot combine explicit resources and --all")
 	}
 	if all {
 		return append([]string(nil), supportedResources[:]...), nil
 	}
-	if resource == "" {
+	if len(resources) == 0 {
 		return nil, errors.New("provide a resource or --all")
 	}
-	for _, supported := range supportedResources {
-		if resource == supported {
-			return []string{resource}, nil
+	seen := make(map[string]bool, len(resources))
+	for _, resource := range resources {
+		if !slices.Contains(supportedResources[:], resource) {
+			return nil, fmt.Errorf("unsupported resource %q", resource)
 		}
+		if seen[resource] {
+			return nil, fmt.Errorf("duplicate resource %q", resource)
+		}
+		seen[resource] = true
 	}
-	return nil, fmt.Errorf("unsupported resource %q", resource)
+	return resources, nil
 }
 
-func parseResourceFlags(fs *flag.FlagSet, opts *fetchOptions, args []string) error {
+func parseResourceFlags(fs *flag.FlagSet, opts *fetchOptions, args []string, allowMultiple bool) error {
 	var resources []string
 	var all bool
 	var flagArgs []string
@@ -68,15 +74,11 @@ func parseResourceFlags(fs *flag.FlagSet, opts *fetchOptions, args []string) err
 	if err := fs.Parse(flagArgs); err != nil {
 		return err
 	}
-	if len(resources) > 1 {
+	if !allowMultiple && len(resources) > 1 {
 		return errors.New("provide at most one resource")
 	}
-	resource := ""
-	if len(resources) == 1 {
-		resource = resources[0]
-	}
 	var err error
-	opts.resources, err = selectResources(resource, all)
+	opts.resources, err = selectResources(resources, all)
 	return err
 }
 
@@ -93,7 +95,7 @@ func parseDateRangeArgs(command string, args []string) (fetchOptions, error) {
 	fs.StringVar(&opts.tokenFile, "token-file", opts.tokenFile, "path to OAuth token JSON")
 	fs.BoolVar(&opts.force, "force", false, "overwrite an existing run directory")
 
-	if err := parseResourceFlags(fs, &opts, args); err != nil {
+	if err := parseResourceFlags(fs, &opts, args, false); err != nil {
 		return opts, err
 	}
 	if opts.from == "" || opts.out == "" {

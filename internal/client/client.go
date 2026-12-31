@@ -15,6 +15,15 @@ import (
 
 const baseURL = "https://api.ouraring.com/v2/usercollection"
 
+type HTTPStatusError struct {
+	Code   int
+	status string
+}
+
+func (e *HTTPStatusError) Error() string {
+	return e.status
+}
+
 type OuraClient struct {
 	// BaseURL is a field rather than a constant so tests can point the client
 	// at an httptest server instead of the live API.
@@ -153,7 +162,7 @@ func (c *OuraClient) fetchPage(ctx context.Context, path string, params url.Valu
 		}
 
 		if !shouldRetry(resp.StatusCode) || i == maxAttempts-1 {
-			return nil, "", fmt.Errorf("get %s: %s", path, resp.Status)
+			return nil, "", fmt.Errorf("get %s: %w", path, &HTTPStatusError{Code: resp.StatusCode, status: resp.Status})
 		}
 
 		wait := retryDelay(resp.Header.Get("Retry-After"), backoff)
