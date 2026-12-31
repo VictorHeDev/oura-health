@@ -79,6 +79,8 @@ func runCommand(command string, args []string) error {
 		return runBackfill(args)
 	case "sync":
 		return runSync(args)
+	case "step-reminder":
+		return runStepReminder(args)
 	default:
 		return fmt.Errorf("unknown command %q", command)
 	}
