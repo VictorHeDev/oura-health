@@ -178,12 +178,10 @@ func stepsBelowGoal(day string, goal int64, snapshot string) (bool, error) {
 	var below bool
 	err = conn.QueryRow(ctx, `
 SELECT count(*) = 1 AND coalesce(bool_and(
-    activity.steps >= 0 AND activity.steps < $2::bigint
-    AND source.raw->'steps' = to_jsonb(activity.steps)
-    AND encode(sha256(convert_to(source.raw::text, 'UTF8')), 'hex') = $3
+    activity.steps IS NOT NULL AND activity.steps < $2::bigint
+    AND activity.snapshot_sha256 = $3
 ), false)
-FROM v_activity AS activity
-JOIN daily_activity AS source USING (day)
+FROM v_step_reminder_activity AS activity
 WHERE activity.day = $1::text::date
 `, day, goal, snapshot).Scan(&below)
 	if err != nil {

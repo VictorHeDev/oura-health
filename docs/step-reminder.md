@@ -5,9 +5,26 @@ daily step goal, a time zone, and an allowed local time window. The start is
 inclusive and the end is exclusive; all other times are quiet. The window must
 start and end on the same local day.
 
-Example with an illustrative goal. Export `DATABASE_URL` for a read-only role
-with `SELECT` on `v_activity` and column-level `SELECT (day, raw)` on
-`daily_activity`. Export `VERIFIED_ACTIVITY_SHA256` from your trusted verifier:
+Example with an illustrative goal. Export `DATABASE_URL` for a dedicated
+read-only role with `SELECT` only on `v_step_reminder_activity`. After applying
+all migrations, create the role as a database administrator. This example uses
+interactive password setup so the password is not stored in shell history:
+
+```sql
+CREATE ROLE oura_step_reminder LOGIN NOINHERIT;
+```
+
+Then run `\password oura_step_reminder` in `psql`, and grant only connection,
+schema usage, and projection access:
+
+```sql
+GRANT CONNECT ON DATABASE oura_health TO oura_step_reminder;
+GRANT USAGE ON SCHEMA public TO oura_step_reminder;
+GRANT SELECT ON v_step_reminder_activity TO oura_step_reminder;
+```
+
+Set `DATABASE_URL` using the role's credentials, and export
+`VERIFIED_ACTIVITY_SHA256` from your trusted verifier:
 
 ```sh
 oura-health step-reminder --enable --goal 6000 --timezone America/New_York \
@@ -18,9 +35,11 @@ oura-health step-reminder --enable --goal 6000 --timezone America/New_York \
 
 The command reads `DATABASE_URL` from the environment and does not load `.env`.
 It emits a generic line to stdout only for a single valid row for the current
-local day with steps below the goal. The query checks that `raw.steps` agrees
-with the view's count; a recorded zero qualifies, but a missing or null
-measurement does not, even if it was imported as zero. Missing, duplicate, or
+local day with steps below the goal. The projection returns only the date,
+validated step count, and snapshot fingerprint. It leaves steps null unless the
+stored raw step value is a non-negative integer matching the imported summary.
+A recorded zero qualifies, but a missing or null measurement does not, even if
+it was imported as zero. Missing, duplicate, or
 invalid results and days already at goal are skipped. Configure any schedule or
 stdout delivery separately; the command does not install a schedule or send
 notifications.
@@ -38,9 +57,10 @@ database:
   `encode(sha256(convert_to(($1::jsonb)::text, 'UTF8')), 'hex')`. Keep the object
   and its fingerprint local, and do not log them.
 
-The reminder compares that fingerprint to the stored payload in the same query
-that checks the steps. An intervening import of different data cannot inherit a
-fresh confirmation. A successful sync exit alone does not establish that it
+The projection computes the fingerprint from the stored payload, and the
+reminder compares it to the supplied value in the same query that checks the
+steps. An intervening import of different data cannot inherit a fresh
+confirmation. A successful sync exit alone does not establish that it
 fetched or imported today's row. Do not fingerprint an arbitrary current row
 and attach the current time, or use the time an old snapshot was reimported.
 If you cannot verify the observation, omit either value.
