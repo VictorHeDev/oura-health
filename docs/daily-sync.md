@@ -21,12 +21,20 @@ install -m 644 deploy/systemd/oura-health-sync.{service,timer} "$units/"
 ```
 
 Before enabling the timer, put your OAuth `.env` and current `.oura-tokens.json`
-in `$state`, with mode `600` for each. The login flow's default OAuth grant is
-`daily heartrate workout spo2 personal`, covering the scheduled resources,
-including personal info. Re-authorize with those scopes if the current token
-does not have them. Set `DATABASE_URL` in the private `.env` if the CLI's
-default local database is not the intended target. An exported `DATABASE_URL`
-in your user service manager's environment takes precedence over `.env`.
+in `$state`, with mode `600` for each. The scheduled resources need the Oura
+scopes `daily heartrate workout spo2 heart_health`; `heart_health` covers
+`vO2_max`. The timer does not sync personal info. If an existing `.env` defines
+`SCOPE`, it overrides the helper's default. Re-authorize with an explicit
+scope argument so the scheduled grant is unambiguous:
+
+```bash
+./scripts/oauth-login.sh 'daily heartrate workout spo2 heart_health'
+```
+
+This uses the same `.env` client configuration and redirects. Set
+`DATABASE_URL` in the private `.env` if the CLI's default local database is not
+the intended target. An exported `DATABASE_URL` in your user service manager's
+environment takes precedence over `.env`.
 
 Copy the token without changing its modification time, which is used to
 calculate token expiry:

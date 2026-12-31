@@ -13,10 +13,10 @@ set +a
 : "${CLIENT_SECRET:?CLIENT_SECRET not set in .env}"
 : "${REDIRECT_URI:?REDIRECT_URI not set in .env}"
 
-SCOPE="${SCOPE:-daily heartrate workout spo2 personal}"
+SCOPE="${1:-${SCOPE:-daily heartrate workout spo2 heart_health}}"
 USER_AGENT="${USER_AGENT:-oura-health/0.1}"
 
-uri() { jq -sRr @uri <<< "$1"; }
+uri() { printf '%s' "$1" | jq -sRr @uri; }
 
 # 1. PKCE
 code_verifier="$(openssl rand -base64 48 | tr -d '\n' | tr '/+' '_-' | tr -d '=')"
@@ -30,9 +30,15 @@ echo "Open this URL in a browser, log in, and approve:"
 echo
 echo "  $auth_url"
 echo
-read -rp "Paste the full redirect URL back here: " redirect
+read -r -s -p "Paste the full redirect URL back here: " redirect
+printf '\n'
 
-# 3. Extract the code
+# 3. Validate state before using the authorization code.
+callback_state="$(sed -n 's/.*[?&]state=\([^&]*\).*/\1/p' <<< "$redirect")"
+if [[ -z "$callback_state" || "$callback_state" != "$state" ]]; then
+  echo "OAuth state missing or mismatch; no token exchange was attempted." >&2
+  exit 1
+fi
 code="$(sed -n 's/.*[?&]code=\([^&]*\).*/\1/p' <<< "$redirect")"
 : "${code:?No code found in the pasted URL}"
 
