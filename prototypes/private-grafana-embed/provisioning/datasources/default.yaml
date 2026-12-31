@@ -1,0 +1,7 @@
+apiVersion: 1
+
+datasources:
+  - name: Synthetic TestData
+    uid: vic110-testdata
+    type: testdata
+    editable: false
