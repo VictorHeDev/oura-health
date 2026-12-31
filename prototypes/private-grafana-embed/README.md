@@ -4,7 +4,7 @@
 
 ## Run locally
 
-From the repository root, in a shell with Docker Compose and OpenSSL:
+From the repository root, with Docker Engine 28.0 or newer, Docker Compose, and OpenSSL. Older Docker Engine versions may expose loopback-published ports to hosts on the same layer-2 segment ([Docker port publishing](https://docs.docker.com/engine/network/port-publishing/)):
 
 ```sh
 export VIC110_ADMIN_PASSWORD="$(openssl rand -hex 24)"
