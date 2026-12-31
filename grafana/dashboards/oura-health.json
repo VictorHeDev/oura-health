@@ -556,48 +556,295 @@
             }
           }
         }
+      },
+      "panel-5": {
+        "kind": "Panel",
+        "spec": {
+          "id": 5,
+          "title": "Nightly sleep duration and stages (h)",
+          "description": "One primary period per Oura day: the longest period marked long_sleep by Oura, with ties resolved by period ID. Naps and other period types are excluded. Total, light, deep, and REM durations are shown in hours. Missing nights or measurements are gaps.",
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "grafana-postgresql-datasource",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "oura-postgres"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "format": "time_series",
+                        "rawQuery": true,
+                        "rawSql": "WITH bounds AS (\n  SELECT $__timeFrom()::timestamptz AT TIME ZONE 'UTC' AS start_at,\n         $__timeTo()::timestamptz AT TIME ZONE 'UTC' AS end_at\n)\nSELECT calendar.day AT TIME ZONE 'UTC' AS time,\n       primary_sleep.total_sleep_duration / 3600 AS \"Total sleep\",\n       CASE WHEN jsonb_typeof(primary_sleep.raw->'light_sleep_duration') = 'number'\n            THEN (primary_sleep.raw->'light_sleep_duration')::numeric / 3600 END AS \"Light\",\n       CASE WHEN jsonb_typeof(primary_sleep.raw->'deep_sleep_duration') = 'number'\n            THEN (primary_sleep.raw->'deep_sleep_duration')::numeric / 3600 END AS \"Deep\",\n       CASE WHEN jsonb_typeof(primary_sleep.raw->'rem_sleep_duration') = 'number'\n            THEN (primary_sleep.raw->'rem_sleep_duration')::numeric / 3600 END AS \"REM\"\nFROM bounds\nCROSS JOIN LATERAL generate_series(\n  date_trunc('day', bounds.start_at), date_trunc('day', bounds.end_at), interval '1 day'\n) AS calendar(day)\nLEFT JOIN LATERAL (\n  SELECT raw,\n         CASE WHEN jsonb_typeof(raw->'total_sleep_duration') = 'number'\n              THEN (raw->'total_sleep_duration')::numeric END AS total_sleep_duration\n  FROM sleep_periods\n  WHERE day = calendar.day::date AND raw->>'type' = 'long_sleep'\n  ORDER BY total_sleep_duration DESC NULLS LAST, id\n  LIMIT 1\n) AS primary_sleep ON true\nWHERE calendar.day::date BETWEEN bounds.start_at::date AND bounds.end_at::date\nORDER BY time"
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.4.1",
+            "spec": {
+              "options": {
+                "legend": {
+                  "calcs": [],
+                  "displayMode": "list",
+                  "placement": "bottom",
+                  "showLegend": true
+                },
+                "tooltip": {
+                  "mode": "multi",
+                  "sort": "none"
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "h",
+                  "min": 0,
+                  "custom": {
+                    "axisLabel": "Hours",
+                    "showPoints": "always",
+                    "spanNulls": false
+                  }
+                },
+                "overrides": []
+              }
+            }
+          }
+        }
+      },
+      "panel-6": {
+        "kind": "Panel",
+        "spec": {
+          "id": 6,
+          "title": "Nightly measured average heart rate (BPM)",
+          "description": "Oura's measured average heart rate for the primary sleep period, in beats per minute. Uses the longest long_sleep per Oura day (ties resolved by period ID); naps and other period types are excluded. Missing measurements are gaps.",
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "grafana-postgresql-datasource",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "oura-postgres"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "format": "time_series",
+                        "rawQuery": true,
+                        "rawSql": "WITH bounds AS (\n  SELECT $__timeFrom()::timestamptz AT TIME ZONE 'UTC' AS start_at,\n         $__timeTo()::timestamptz AT TIME ZONE 'UTC' AS end_at\n)\nSELECT calendar.day AT TIME ZONE 'UTC' AS time,\n       CASE WHEN jsonb_typeof(primary_sleep.raw->'average_heart_rate') = 'number'\n            THEN (primary_sleep.raw->'average_heart_rate')::numeric END AS \"Average heart rate\"\nFROM bounds\nCROSS JOIN LATERAL generate_series(\n  date_trunc('day', bounds.start_at), date_trunc('day', bounds.end_at), interval '1 day'\n) AS calendar(day)\nLEFT JOIN LATERAL (\n  SELECT raw,\n         CASE WHEN jsonb_typeof(raw->'total_sleep_duration') = 'number'\n              THEN (raw->'total_sleep_duration')::numeric END AS total_sleep_duration\n  FROM sleep_periods\n  WHERE day = calendar.day::date AND raw->>'type' = 'long_sleep'\n  ORDER BY total_sleep_duration DESC NULLS LAST, id\n  LIMIT 1\n) AS primary_sleep ON true\nWHERE calendar.day::date BETWEEN bounds.start_at::date AND bounds.end_at::date\nORDER BY time"
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.4.1",
+            "spec": {
+              "options": {
+                "legend": {
+                  "showLegend": false
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "bpm",
+                  "custom": {
+                    "axisLabel": "Beats per minute (BPM)",
+                    "showPoints": "always",
+                    "spanNulls": false
+                  }
+                },
+                "overrides": []
+              }
+            }
+          }
+        }
+      },
+      "panel-7": {
+        "kind": "Panel",
+        "spec": {
+          "id": 7,
+          "title": "Nightly average HRV (ms)",
+          "description": "Oura's average heart rate variability for the primary sleep period, in milliseconds. Uses the longest long_sleep per Oura day (ties resolved by period ID); naps and other period types are excluded. Missing measurements are gaps.",
+          "data": {
+            "kind": "QueryGroup",
+            "spec": {
+              "queries": [
+                {
+                  "kind": "PanelQuery",
+                  "spec": {
+                    "query": {
+                      "kind": "DataQuery",
+                      "group": "grafana-postgresql-datasource",
+                      "version": "v0",
+                      "datasource": {
+                        "name": "oura-postgres"
+                      },
+                      "spec": {
+                        "editorMode": "code",
+                        "format": "time_series",
+                        "rawQuery": true,
+                        "rawSql": "WITH bounds AS (\n  SELECT $__timeFrom()::timestamptz AT TIME ZONE 'UTC' AS start_at,\n         $__timeTo()::timestamptz AT TIME ZONE 'UTC' AS end_at\n)\nSELECT calendar.day AT TIME ZONE 'UTC' AS time,\n       CASE WHEN jsonb_typeof(primary_sleep.raw->'average_hrv') = 'number'\n            THEN (primary_sleep.raw->'average_hrv')::numeric END AS \"Average HRV\"\nFROM bounds\nCROSS JOIN LATERAL generate_series(\n  date_trunc('day', bounds.start_at), date_trunc('day', bounds.end_at), interval '1 day'\n) AS calendar(day)\nLEFT JOIN LATERAL (\n  SELECT raw,\n         CASE WHEN jsonb_typeof(raw->'total_sleep_duration') = 'number'\n              THEN (raw->'total_sleep_duration')::numeric END AS total_sleep_duration\n  FROM sleep_periods\n  WHERE day = calendar.day::date AND raw->>'type' = 'long_sleep'\n  ORDER BY total_sleep_duration DESC NULLS LAST, id\n  LIMIT 1\n) AS primary_sleep ON true\nWHERE calendar.day::date BETWEEN bounds.start_at::date AND bounds.end_at::date\nORDER BY time"
+                      }
+                    },
+                    "refId": "A",
+                    "hidden": false
+                  }
+                }
+              ],
+              "transformations": [],
+              "queryOptions": {}
+            }
+          },
+          "vizConfig": {
+            "kind": "VizConfig",
+            "group": "timeseries",
+            "version": "13.4.1",
+            "spec": {
+              "options": {
+                "legend": {
+                  "showLegend": false
+                }
+              },
+              "fieldConfig": {
+                "defaults": {
+                  "unit": "ms",
+                  "custom": {
+                    "axisLabel": "Milliseconds (ms)",
+                    "showPoints": "always",
+                    "spanNulls": false
+                  }
+                },
+                "overrides": []
+              }
+            }
+          }
+        }
       }
     },
     "layout": {
-      "kind": "AutoGridLayout",
+      "kind": "RowsLayout",
       "spec": {
-        "maxColumnCount": 3,
-        "columnWidthMode": "standard",
-        "rowHeightMode": "standard",
-        "items": [
+        "rows": [
           {
-            "kind": "AutoGridLayoutItem",
+            "kind": "RowsLayoutRow",
             "spec": {
-              "element": {
-                "kind": "ElementReference",
-                "name": "panel-1"
+              "hideHeader": true,
+              "layout": {
+                "kind": "AutoGridLayout",
+                "spec": {
+                  "maxColumnCount": 3,
+                  "columnWidthMode": "standard",
+                  "rowHeightMode": "standard",
+                  "items": [
+                    {
+                      "kind": "AutoGridLayoutItem",
+                      "spec": {
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-1"
+                        }
+                      }
+                    },
+                    {
+                      "kind": "AutoGridLayoutItem",
+                      "spec": {
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-2"
+                        }
+                      }
+                    },
+                    {
+                      "kind": "AutoGridLayoutItem",
+                      "spec": {
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-3"
+                        }
+                      }
+                    },
+                    {
+                      "kind": "AutoGridLayoutItem",
+                      "spec": {
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-4"
+                        }
+                      }
+                    }
+                  ]
+                }
               }
             }
           },
           {
-            "kind": "AutoGridLayoutItem",
+            "kind": "RowsLayoutRow",
             "spec": {
-              "element": {
-                "kind": "ElementReference",
-                "name": "panel-2"
-              }
-            }
-          },
-          {
-            "kind": "AutoGridLayoutItem",
-            "spec": {
-              "element": {
-                "kind": "ElementReference",
-                "name": "panel-3"
-              }
-            }
-          },
-          {
-            "kind": "AutoGridLayoutItem",
-            "spec": {
-              "element": {
-                "kind": "ElementReference",
-                "name": "panel-4"
+              "title": "Sleep and Recovery",
+              "layout": {
+                "kind": "AutoGridLayout",
+                "spec": {
+                  "maxColumnCount": 3,
+                  "columnWidthMode": "standard",
+                  "rowHeightMode": "standard",
+                  "items": [
+                    {
+                      "kind": "AutoGridLayoutItem",
+                      "spec": {
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-5"
+                        }
+                      }
+                    },
+                    {
+                      "kind": "AutoGridLayoutItem",
+                      "spec": {
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-6"
+                        }
+                      }
+                    },
+                    {
+                      "kind": "AutoGridLayoutItem",
+                      "spec": {
+                        "element": {
+                          "kind": "ElementReference",
+                          "name": "panel-7"
+                        }
+                      }
+                    }
+                  ]
+                }
               }
             }
           }
