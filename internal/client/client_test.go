@@ -155,6 +155,29 @@ func TestGetReturnsErrorOnBadJSON(t *testing.T) {
 	}
 }
 
+func TestFetchPageRequiresDataArrayButAllowsEmptyArray(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		body string
+		ok   bool
+	}{
+		{name: "missing data", body: `{}`, ok: false},
+		{name: "null data", body: `{"data":null}`, ok: false},
+		{name: "object data", body: `{"data":{}}`, ok: false},
+		{name: "empty array", body: `{"data":[]}`, ok: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(tt.body))
+			})
+			_, _, err := c.fetchPage(t.Context(), "daily_sleep", nil)
+			if (err == nil) != tt.ok {
+				t.Fatalf("fetchPage() error = %v, want success %v", err, tt.ok)
+			}
+		})
+	}
+}
+
 func TestWalkPagesWritesRawPagesInOrder(t *testing.T) {
 	var tokens []string
 	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -227,5 +250,25 @@ func TestFetchPageRetriesOn429(t *testing.T) {
 	}
 	if len(sleep) != 1 || sleep[0].ID != "1" {
 		t.Fatalf("sleep = %+v, want one record", sleep)
+	}
+}
+
+func TestFetchPageStopsWhenRetryAfterExceedsBudget(t *testing.T) {
+	var calls int
+	c := newTestClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.Header().Set("Retry-After", "3600")
+		w.WriteHeader(http.StatusTooManyRequests)
+	})
+	c.sleep = func(context.Context, time.Duration) error {
+		t.Fatal("sleep called for Retry-After beyond the retry budget")
+		return nil
+	}
+	_, _, err := c.fetchPage(t.Context(), "daily_sleep", nil)
+	if err == nil || !strings.Contains(err.Error(), "429") || !strings.Contains(err.Error(), "retry budget") {
+		t.Fatalf("fetchPage() error = %v, want safe-stop 429 error", err)
+	}
+	if calls != 1 {
+		t.Fatalf("calls = %d, want 1", calls)
 	}
 }

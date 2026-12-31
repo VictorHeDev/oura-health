@@ -6,6 +6,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/VictorHeDev/oura-health/internal/config"
@@ -19,25 +22,43 @@ func runSync(args []string) error {
 		return err
 	}
 
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if opts.statusOnly {
+		fmt.Printf("sync started: %s through %s\n", opts.from, opts.to)
+	}
 	runDir, err := fetchRun(ctx, opts)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintln(os.Stderr, runDir)
+	if opts.statusOnly {
+		fmt.Printf("sync fetched: run=%s\n", filepath.Base(runDir))
+	} else {
+		fmt.Fprintln(os.Stderr, runDir)
+	}
 
 	config.LoadEnv()
 	conn, err := db.Open(ctx, db.DatabaseURL())
 	if err != nil {
+		if opts.statusOnly {
+			return errors.New("sync failed: connect to PostgreSQL")
+		}
 		return err
 	}
 	defer conn.Close(ctx)
 
 	counts, err := importer.ImportRun(ctx, conn, runDir)
 	if err != nil {
+		if opts.statusOnly {
+			return errors.New("sync failed: import saved run")
+		}
 		return err
 	}
-	printImportCounts(runDir, counts)
+	if opts.statusOnly {
+		fmt.Println("sync succeeded")
+	} else {
+		printImportCounts(runDir, counts)
+	}
 	return nil
 }
 
@@ -55,8 +76,9 @@ func parseSyncArgs(args []string) (fetchOptions, error) {
 	fs.StringVar(&opts.out, "out", "", "output directory for fetched run data, required")
 	fs.StringVar(&opts.tokenFile, "token-file", opts.tokenFile, "path to OAuth token JSON")
 	fs.BoolVar(&opts.force, "force", false, "overwrite an existing run directory")
+	fs.BoolVar(&opts.statusOnly, "status-only", false, "report only operational status")
 
-	if err := parseResourceFlags(fs, &opts, args); err != nil {
+	if err := parseResourceFlags(fs, &opts, args, true); err != nil {
 		return opts, err
 	}
 	if opts.out == "" {

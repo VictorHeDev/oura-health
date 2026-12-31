@@ -3,13 +3,17 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/VictorHeDev/oura-health/internal/models"
+	"github.com/VictorHeDev/oura-health/internal/ourahttp"
 	"github.com/VictorHeDev/oura-health/internal/version"
 )
 
@@ -136,27 +140,36 @@ func (c *OuraClient) fetchPage(ctx context.Context, path string, params url.Valu
 			return nil, "", fmt.Errorf("get %s: %w", path, err)
 		}
 
-		body, err := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if err != nil {
-			return nil, "", fmt.Errorf("read %s: %w", path, err)
-		}
-
 		if resp.StatusCode == http.StatusOK {
+			body, err := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if err != nil {
+				return nil, "", fmt.Errorf("read %s: %w", path, err)
+			}
 			var envelope struct {
-				NextToken string `json:"next_token"`
+				Data      json.RawMessage `json:"data"`
+				NextToken string          `json:"next_token"`
 			}
 			if err := json.Unmarshal(body, &envelope); err != nil {
 				return nil, "", fmt.Errorf("decode %s: %w", path, err)
 			}
+			if data := strings.TrimSpace(string(envelope.Data)); len(data) == 0 || data[0] != '[' {
+				return nil, "", fmt.Errorf("decode %s: expected a data array", path)
+			}
 			return body, envelope.NextToken, nil
 		}
 
+		resp.Body.Close()
+		status := fmt.Errorf("get %s: %w", path, ourahttp.StatusError(resp.StatusCode))
 		if !shouldRetry(resp.StatusCode) || i == maxAttempts-1 {
-			return nil, "", fmt.Errorf("get %s: %s", path, resp.Status)
+			return nil, "", status
 		}
 
 		wait := retryDelay(resp.Header.Get("Retry-After"), backoff)
+		deadline, bounded := ctx.Deadline()
+		if wait > maxRetryWait || (bounded && wait >= time.Until(deadline)) {
+			return nil, "", fmt.Errorf("%w (Retry-After exceeds retry budget)", status)
+		}
 		if err := c.sleep(ctx, wait); err != nil {
 			return nil, "", err
 		}
@@ -173,16 +186,19 @@ func shouldRetry(status int) bool {
 	return status == http.StatusTooManyRequests || status >= 500
 }
 
+const maxRetryWait = 5 * time.Minute
+
 func retryDelay(retryAfter string, fallback time.Duration) time.Duration {
-	if retryAfter == "" {
-		return fallback
+	retryAfter = strings.TrimSpace(retryAfter)
+	seconds, err := strconv.ParseUint(retryAfter, 10, 64)
+	switch {
+	case errors.Is(err, strconv.ErrRange), seconds > uint64(maxRetryWait/time.Second):
+		return maxRetryWait + time.Second
+	case err == nil:
+		return time.Duration(seconds) * time.Second
 	}
-	seconds, err := time.ParseDuration(retryAfter + "s")
-	if err == nil && seconds > 0 {
-		if seconds > 8*time.Second {
-			return 8 * time.Second
-		}
-		return seconds
+	if at, err := http.ParseTime(retryAfter); err == nil {
+		return max(0, time.Until(at))
 	}
 	return fallback
 }

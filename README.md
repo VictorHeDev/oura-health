@@ -72,10 +72,10 @@ just pgcli   # optional host pgcli
 
 ## Fetch, import, and sync
 
-`fetch`, `backfill`, and `sync` require either one supported resource as a
-positional argument or `--all` for all supported resources. Unsupported or
-conflicting selections are rejected before any Oura request. `--to` is
-optional and defaults to today.
+`fetch` and `backfill` accept one supported resource or `--all`. `sync` accepts
+one or more explicit resources or `--all`; unsupported or conflicting
+selections are rejected before any Oura request. `--to` is optional and
+defaults to today.
 
 For `heartrate`, `--from` starts at midnight UTC and `--to` includes that UTC
 day by requesting through midnight of the next day.
@@ -103,9 +103,9 @@ go run ./cmd/oura-health backfill --all --from 2024-01-01 --out ./data --token-f
 ```
 
 `sync` and `backfill` write a local run directory, then upsert the data into
-Postgres. Re-running the same data is safe. For scheduled sync, prefer an
-explicit resource: `--all` will automatically include new resources as support
-is added.
+Postgres. Re-running the same data is safe, but replaying an older run can
+replace newer values. The scheduled service pins its resource list explicitly.
+See [daily sync setup](docs/daily-sync.md) for OAuth scopes and safe replay.
 
 ## Development
 

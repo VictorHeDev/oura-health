@@ -34,6 +34,22 @@ func TestRefreshErrorOmitsResponseBody(t *testing.T) {
 	}
 }
 
+func TestRefreshRejectsInvalidSuccessWithoutMutatingTokens(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"access_token":"new-access","expires_in":3600}`))
+	}))
+	t.Cleanup(server.Close)
+
+	tokens := &Tokens{AccessToken: "old-access", RefreshToken: "old-refresh", ExpiresIn: 3600}
+	err := tokens.refresh(context.Background(), "client-id", "client-secret", server.Client(), server.URL)
+	if err == nil {
+		t.Fatal("refresh() error = nil, want invalid response error")
+	}
+	if tokens.AccessToken != "old-access" || tokens.RefreshToken != "old-refresh" {
+		t.Fatalf("tokens mutated after invalid response: %+v", tokens)
+	}
+}
+
 func TestExpired(t *testing.T) {
 	now := time.Now()
 
