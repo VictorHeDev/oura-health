@@ -13,6 +13,7 @@ import (
 	"github.com/VictorHeDev/oura-health/internal/auth"
 	"github.com/VictorHeDev/oura-health/internal/client"
 	"github.com/VictorHeDev/oura-health/internal/config"
+	"github.com/VictorHeDev/oura-health/internal/ourahttp"
 )
 
 type fetchOptions struct {
@@ -60,14 +61,14 @@ func fetchRun(ctx context.Context, opts fetchOptions) (_ string, fetchErr error)
 			if fetchErr == nil {
 				return
 			}
-			var status *client.HTTPStatusError
+			var status ourahttp.StatusError
 			switch {
 			case !errors.As(fetchErr, &status):
 				fetchErr = fmt.Errorf("sync failed: %s", stage)
-			case status.Code == http.StatusTooManyRequests:
+			case int(status) == http.StatusTooManyRequests:
 				fetchErr = fmt.Errorf("sync failed: %s (rate limited, HTTP 429)", stage)
 			default:
-				fetchErr = fmt.Errorf("sync failed: %s (HTTP %d)", stage, status.Code)
+				fetchErr = fmt.Errorf("sync failed: %s (HTTP %d)", stage, int(status))
 			}
 		}()
 	}

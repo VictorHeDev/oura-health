@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One-time OAuth2 login for Oura (authorization-code + PKCE).
-# Saves tokens to .oura-tokens.json (gitignored) and prints a test curl.
+# Saves tokens to .oura-tokens.json (gitignored).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -13,7 +13,7 @@ set +a
 : "${CLIENT_SECRET:?CLIENT_SECRET not set in .env}"
 : "${REDIRECT_URI:?REDIRECT_URI not set in .env}"
 
-SCOPE="${SCOPE:-daily personal}"
+SCOPE="${SCOPE:-daily heartrate workout spo2 personal}"
 USER_AGENT="${USER_AGENT:-oura-health/0.1}"
 
 uri() { jq -sRr @uri <<< "$1"; }
@@ -37,23 +37,25 @@ code="$(sed -n 's/.*[?&]code=\([^&]*\).*/\1/p' <<< "$redirect")"
 : "${code:?No code found in the pasted URL}"
 
 # 4. Exchange code for tokens
-resp="$(curl -sS -X POST https://api.ouraring.com/oauth/token \
+token_tmp="$(mktemp .oura-tokens.json.XXXXXX)"
+trap 'rm -f "$token_tmp"' EXIT
+chmod 600 "$token_tmp"
+curl -fsS -X POST https://api.ouraring.com/oauth/token \
   -H "User-Agent: ${USER_AGENT}" \
+  -o "$token_tmp" \
   -d "grant_type=authorization_code" \
   -d "code=${code}" \
   -d "redirect_uri=${REDIRECT_URI}" \
   -d "client_id=${CLIENT_ID}" \
   -d "client_secret=${CLIENT_SECRET}" \
-  -d "code_verifier=${code_verifier}")"
+  -d "code_verifier=${code_verifier}"
 
-# 5. Save tokens
-umask 077
-echo "$resp" | jq . > .oura-tokens.json
+# 5. Validate before replacing the current token file.
+jq -e '
+  (.access_token | type == "string" and length > 0) and
+  (.refresh_token | type == "string" and length > 0) and
+  (.expires_in | type == "number" and . > 0)
+' "$token_tmp" >/dev/null
+mv -f "$token_tmp" .oura-tokens.json
+trap - EXIT
 echo "Saved tokens to .oura-tokens.json"
-
-# 6. Print a ready-to-run test call
-access_token="$(jq -r .access_token .oura-tokens.json)"
-echo
-echo "Test it with:"
-echo
-echo "  curl -sS -H \"Authorization: Bearer ${access_token}\" -H \"User-Agent: ${USER_AGENT}\" \"https://api.ouraring.com/v2/usercollection/personal_info\""

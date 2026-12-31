@@ -21,10 +21,20 @@ install -m 644 deploy/systemd/oura-health-sync.{service,timer} "$units/"
 ```
 
 Before enabling the timer, put your OAuth `.env` and current `.oura-tokens.json`
-in `$state`, with mode `600` for each. Use the existing OAuth login flow to get a
-token if needed. Set `DATABASE_URL` in the private `.env` if the CLI's default
-local database is not the intended target. An exported `DATABASE_URL` in your
-user service manager's environment takes precedence over `.env`.
+in `$state`, with mode `600` for each. The login flow's default OAuth grant is
+`daily heartrate workout spo2 personal`, covering the scheduled resources,
+including personal info. Re-authorize with those scopes if the current token
+does not have them. Set `DATABASE_URL` in the private `.env` if the CLI's
+default local database is not the intended target. An exported `DATABASE_URL`
+in your user service manager's environment takes precedence over `.env`.
+
+Copy the token without changing its modification time, which is used to
+calculate token expiry:
+
+```bash
+install -m 600 .oura-tokens.json "$state/.oura-tokens.json"
+touch -r .oura-tokens.json "$state/.oura-tokens.json"
+```
 
 Treat the token in `$state` as authoritative once scheduling starts. Refresh
 rotates the token, so do not alternate between copies or overwrite it when
@@ -54,31 +64,49 @@ timer starts if it is missing. A skipped schedule while the user manager was
 down can trigger one catch-up run when the timer resumes; that run still uses
 the current seven-day window. There are no automatic failure alerts. If an
 outage leaves a gap outside that window, use `backfill` for the missing dates.
+The timer does not queue every missed day. A graceful stop cancels active
+requests and removes the incomplete staging run. A forced
+kill can leave partial run files; only `sync fetched: run=...` marks a complete
+fetched run. If that line or run name is lost, inspect private run directories
+and prefer a fresh `sync`.
 
 An unsuccessful run exits nonzero. The journal shows the failing stage and, for
 HTTP fetch failures, the resource and numeric status. It does not print API
-response text, page contents, credentials, or database errors. The Oura client
-already retries fetch responses with HTTP 429 or 5xx. If a run still reports
-rate limiting, wait for the limit to reset before starting it again. For a
-refresh failure, check the private OAuth configuration and token, then repeat
-OAuth login if required.
+response text, page contents, credentials, or database errors. The Oura client retries fetch responses with HTTP 429 or 5xx only when the
+`Retry-After` delay fits its retry budget; otherwise it stops without an early
+retry. OAuth refresh is not retried automatically, including on 429, because
+the server may have rotated the refresh token. For a refresh failure, check the
+private OAuth configuration and token, then repeat OAuth login if required.
 
 Start a run on demand with `systemctl --user start oura-health-sync.service`.
-For direct CLI maintenance that shares the token or database, first stop the
-timer and wait for any running service to finish. Restart the timer afterward.
+For direct CLI maintenance that shares the token or database, stop the timer,
+wait for any running service to finish, do the maintenance, then restart the
+timer:
+
+```bash
+systemctl --user stop oura-health-sync.timer
+systemctl --user stop oura-health-sync.service
+# Run maintenance only after the service has stopped.
+systemctl --user start oura-health-sync.timer
+```
 
 ## Replay and retention
 
 `sync fetched: run=...` identifies a complete set of saved pages, even if
 PostgreSQL is unavailable or import fails afterward. After fixing the database,
 use the saved directory named in the journal. `import` reads local pages and
-upserts the same rows without calling Oura.
+upserts the same rows without calling Oura. First check whether a newer sync
+already succeeded. Prefer a fresh sync if it did, because replaying old data
+can overwrite newer rows.
 
 ```bash
 cd "$HOME/.local/state/oura-health"
 umask 077
+systemctl --user stop oura-health-sync.timer
+systemctl --user stop oura-health-sync.service
 run_name='replace-with-the-run-name-from-the-journal'
 "$HOME/.local/bin/oura-health" import --run "runs/$run_name"
+systemctl --user start oura-health-sync.timer
 ```
 
 Run manual imports from a private terminal because the interactive CLI can

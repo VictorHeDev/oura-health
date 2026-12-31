@@ -6,7 +6,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"github.com/VictorHeDev/oura-health/internal/config"
@@ -20,7 +22,8 @@ func runSync(args []string) error {
 		return err
 	}
 
-	ctx := context.Background()
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
 	if opts.statusOnly {
 		fmt.Printf("sync started: %s through %s\n", opts.from, opts.to)
 	}
